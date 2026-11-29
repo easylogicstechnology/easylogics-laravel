@@ -1,0 +1,294 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Models\GateAttendance;
+use App\Models\GateStaff;
+use App\Models\GateVisitor;
+use App\Models\Member;
+use App\Models\SocietyGuard;
+use App\Services\Gate\GateFormat;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+/**
+ * Security guard app (token kind "guard"): visitor entry with in / out time, daily-help and staff
+ * attendance, and the guard's own duty check-in / check-out. Everything is scoped to the guard's society.
+ */
+class GuardController extends Controller
+{
+    private function sid(Request $r): int
+    {
+        return (int) $r->attributes->get('appSocietyId');
+    }
+
+    private function guard(Request $r): SocietyGuard
+    {
+        return $r->attributes->get('appGuard');
+    }
+
+    private function openDuty(Request $r): ?GateAttendance
+    {
+        return GateAttendance::where('society_id', $this->sid($r))->where('person_type', 'guard')
+            ->where('person_id', $this->guard($r)->id)->whereNull('out_at')->orderByDesc('id')->first();
+    }
+
+    /** GET /api/v1/guard/dashboard */
+    public function dashboard(Request $r)
+    {
+        $sid = $this->sid($r);
+        [$from, $to] = GateFormat::dayRange();
+        $duty = $this->openDuty($r);
+        $staffInside = GateAttendance::where('society_id', $sid)->where('person_type', 'staff')
+            ->where('att_date', GateFormat::today())->whereNull('out_at')->count();
+
+        return response()->json([
+            'guard' => ['id' => $this->guard($r)->id, 'name' => $this->guard($r)->name, 'shift' => $this->guard($r)->shift],
+            'society_name' => (string) (DB::table('societies')->where('id', $sid)->value('society_name') ?? ''),
+            'on_duty' => $duty !== null,
+            'duty_in_at' => GateFormat::time($duty?->in_at),
+            'counts' => [
+                'waiting' => GateVisitor::where('society_id', $sid)->where('status', 'waiting')->count(),
+                'allowed' => GateVisitor::where('society_id', $sid)->forGateToday()->where('status', 'allowed')->count(),
+                'inside' => GateVisitor::where('society_id', $sid)->where('status', 'inside')->count(),
+                'today' => GateVisitor::where('society_id', $sid)->whereBetween('created_at', [$from, $to])->count(),
+                'staff_inside' => $staffInside,
+            ],
+        ]);
+    }
+
+    /** GET /api/v1/guard/flats?q=1204 - flats of this society to pick for a visitor. */
+    public function flats(Request $r)
+    {
+        $sid = $this->sid($r);
+        $q = trim((string) $r->query('q', ''));
+        $query = Member::where('society_id', $sid)->where('status', 1);
+        if ($q !== '') {
+            $wingIds = DB::table('wings')->where('society_id', $sid)->where('wing_name', 'like', '%' . $q . '%')->pluck('id')->all();
+            $query->where(function ($w) use ($q, $wingIds) {
+                $w->where('flat_no', 'like', '%' . $q . '%')->orWhere('member_name', 'like', '%' . $q . '%');
+                if ($wingIds) {
+                    $w->orWhereIn('wing_id', $wingIds);
+                }
+            });
+        }
+        $ids = $query->orderBy('flat_no')->limit(40)->pluck('id')->all();
+        $flats = GateFormat::flats($ids);
+
+        return response()->json(['data' => collect($ids)->map(fn ($id) => ['member_id' => (int) $id] + ($flats[(int) $id] ?? ['flat' => '', 'member_name' => '']))->values()]);
+    }
+
+    /** GET /api/v1/guard/visitors?view=active|today */
+    public function visitors(Request $r)
+    {
+        $sid = $this->sid($r);
+        $q = GateVisitor::where('society_id', $sid)->forGateToday();
+        if ($r->query('view') === 'today') {
+            [$from, $to] = GateFormat::dayRange();
+            $q->where(fn ($w) => $w->whereBetween('created_at', [$from, $to])->orWhere('status', 'inside'));
+        } else {
+            $q->whereIn('status', ['waiting', 'allowed', 'inside']);
+        }
+        $list = $q->orderByRaw("FIELD(status, 'waiting', 'allowed', 'inside', 'out', 'denied', 'cancelled')")->orderByDesc('id')->limit(100)->get();
+
+        return response()->json(['data' => GateFormat::visitors($list)]);
+    }
+
+    /** POST /api/v1/guard/visitors {member_id, visitor_name, mobile, purpose, vehicle_no, people, allowed_by_call} */
+    public function storeVisitor(Request $r)
+    {
+        $sid = $this->sid($r);
+        $data = $r->validate([
+            'member_id' => ['required', 'integer'],
+            'visitor_name' => ['required', 'string', 'max:100'],
+            'mobile' => ['nullable', 'string', 'max:20'],
+            'purpose' => ['required', Rule::in(GateVisitor::PURPOSES)],
+            'vehicle_no' => ['nullable', 'string', 'max:20'],
+            'people' => ['nullable', 'integer', 'min:1', 'max:50'],
+            'allowed_by_call' => ['nullable', 'boolean'],
+            'note' => ['nullable', 'string', 'max:255'],
+        ]);
+        $flatOk = Member::where('id', $data['member_id'])->where('society_id', $sid)->where('status', 1)->exists();
+        if (!$flatOk) {
+            return response()->json(['message' => 'Please choose a flat of this society.'], 422);
+        }
+        $byCall = (bool) ($data['allowed_by_call'] ?? false);
+        $v = GateVisitor::create([
+            'society_id' => $sid,
+            'member_id' => (int) $data['member_id'],
+            'visitor_name' => $data['visitor_name'],
+            'mobile' => $data['mobile'] ?? null,
+            'purpose' => $data['purpose'],
+            'vehicle_no' => isset($data['vehicle_no']) ? strtoupper($data['vehicle_no']) : null,
+            'people' => (int) ($data['people'] ?? 1),
+            'note' => $data['note'] ?? null,
+            'status' => $byCall ? 'allowed' : 'waiting',
+            'approved_by' => $byCall ? 'guard' : null,
+            'decided_at' => $byCall ? now() : null,
+            'created_by_guard_id' => $this->guard($r)->id,
+        ]);
+
+        return response()->json(GateFormat::visitors([$v])[0], 201);
+    }
+
+    /** POST /api/v1/guard/pass-check {code} - a guest shows the member's 6-digit gate pass; returns that visitor (allowed). */
+    public function passCheck(Request $r)
+    {
+        $data = $r->validate(['code' => ['required', 'string', 'max:8']]);
+        $code = preg_replace('/\D/', '', $data['code']);
+        if (!GateVisitor::hasPasses() || strlen($code) !== 6) {
+            return response()->json(['message' => 'Please enter the 6-digit pass code.'], 422);
+        }
+        $v = GateVisitor::where('society_id', $this->sid($r))->where('pass_code', $code)->orderByDesc('id')->first();
+        if (!$v) {
+            return response()->json(['message' => 'No gate pass with this code.'], 404);
+        }
+        $today = GateFormat::today();
+        $day = $v->valid_on ? $v->valid_on->format('Y-m-d') : null;
+        if ($v->status === 'cancelled') {
+            return response()->json(['message' => 'This pass was cancelled by the member.'], 409);
+        }
+        if (in_array($v->status, ['inside', 'out'], true)) {
+            return response()->json(['message' => 'This pass was already used.'] + GateFormat::visitors([$v])[0], 409);
+        }
+        if ($day !== null && $day !== $today) {
+            return response()->json(['message' => 'This pass is for ' . date('d M Y', strtotime($day)) . ', not today.'], 409);
+        }
+
+        return response()->json(GateFormat::visitors([$v])[0]);
+    }
+
+    private function findVisitor(Request $r, int $id): ?GateVisitor
+    {
+        return GateVisitor::where('society_id', $this->sid($r))->where('id', $id)->first();
+    }
+
+    /** POST /api/v1/guard/visitors/{id}/allow-by-call - the member agreed on a phone call. */
+    public function allowByCall(Request $r, int $id)
+    {
+        $v = $this->findVisitor($r, $id);
+        if (!$v || $v->status !== 'waiting') {
+            return response()->json(['message' => 'This visitor is no longer waiting.'], 409);
+        }
+        $v->update(['status' => 'allowed', 'approved_by' => 'guard', 'decided_at' => now()]);
+
+        return response()->json(GateFormat::visitors([$v])[0]);
+    }
+
+    /** POST /api/v1/guard/visitors/{id}/in - entry time. */
+    public function markIn(Request $r, int $id)
+    {
+        $v = $this->findVisitor($r, $id);
+        if (!$v || $v->status !== 'allowed') {
+            return response()->json(['message' => $v && $v->status === 'waiting' ? 'The member has not allowed this visitor yet.' : 'This visitor cannot be let in now.'], 409);
+        }
+        $v->update(['status' => 'inside', 'in_at' => now(), 'in_guard_id' => $this->guard($r)->id]);
+
+        return response()->json(GateFormat::visitors([$v])[0]);
+    }
+
+    /** POST /api/v1/guard/visitors/{id}/out - exit time. */
+    public function markOut(Request $r, int $id)
+    {
+        $v = $this->findVisitor($r, $id);
+        if (!$v || $v->status !== 'inside') {
+            return response()->json(['message' => 'This visitor is not inside.'], 409);
+        }
+        $v->update(['status' => 'out', 'out_at' => now(), 'out_guard_id' => $this->guard($r)->id]);
+
+        return response()->json(GateFormat::visitors([$v])[0]);
+    }
+
+    /** POST /api/v1/guard/visitors/{id}/cancel - visitor left before entering. */
+    public function cancel(Request $r, int $id)
+    {
+        $v = $this->findVisitor($r, $id);
+        if (!$v || !in_array($v->status, ['waiting', 'allowed'], true)) {
+            return response()->json(['message' => 'This visitor cannot be cancelled now.'], 409);
+        }
+        $v->update(['status' => 'cancelled']);
+
+        return response()->json(GateFormat::visitors([$v])[0]);
+    }
+
+    /** GET /api/v1/guard/staff - daily help and society staff with today's in / out. */
+    public function staff(Request $r)
+    {
+        $sid = $this->sid($r);
+        $staff = GateStaff::where('society_id', $sid)->where('status', 1)->orderBy('name')->get();
+        $today = GateAttendance::where('society_id', $sid)->where('person_type', 'staff')->where('att_date', GateFormat::today())
+            ->orderBy('id')->get()->keyBy('person_id');   // the latest row of the day wins
+        $flats = GateFormat::flats($staff->pluck('member_id')->all());
+
+        return response()->json(['data' => $staff->map(fn ($s) => GateFormat::staff($s, $today[$s->id] ?? null, $flats))->values()]);
+    }
+
+    /** POST /api/v1/guard/staff/{id}/in */
+    public function staffIn(Request $r, int $id)
+    {
+        $sid = $this->sid($r);
+        $s = GateStaff::where('society_id', $sid)->where('id', $id)->where('status', 1)->first();
+        if (!$s) {
+            return response()->json(['message' => 'Staff not found.'], 404);
+        }
+        $open = GateAttendance::where('society_id', $sid)->where('person_type', 'staff')->where('person_id', $s->id)
+            ->where('att_date', GateFormat::today())->whereNull('out_at')->exists();
+        if ($open) {
+            return response()->json(['message' => $s->name . ' is already inside.'], 409);
+        }
+        $a = GateAttendance::create(['society_id' => $sid, 'person_type' => 'staff', 'person_id' => $s->id, 'att_date' => GateFormat::today(),
+            'in_at' => now(), 'marked_by_guard_id' => $this->guard($r)->id]);
+
+        return response()->json(GateFormat::staff($s, $a, GateFormat::flats([$s->member_id])));
+    }
+
+    /** POST /api/v1/guard/staff/{id}/out */
+    public function staffOut(Request $r, int $id)
+    {
+        $sid = $this->sid($r);
+        $s = GateStaff::where('society_id', $sid)->where('id', $id)->first();
+        $a = $s ? GateAttendance::where('society_id', $sid)->where('person_type', 'staff')->where('person_id', $s->id)
+            ->whereNull('out_at')->orderByDesc('id')->first() : null;
+        if (!$a) {
+            return response()->json(['message' => 'This person is not inside.'], 409);
+        }
+        $a->update(['out_at' => now()]);
+
+        return response()->json(GateFormat::staff($s, $a, GateFormat::flats([$s->member_id])));
+    }
+
+    /** POST /api/v1/guard/duty/in - the guard's own check-in. */
+    public function dutyIn(Request $r)
+    {
+        if ($this->openDuty($r)) {
+            return response()->json(['message' => 'You are already on duty.'], 409);
+        }
+        $a = GateAttendance::create(['society_id' => $this->sid($r), 'person_type' => 'guard', 'person_id' => $this->guard($r)->id,
+            'att_date' => GateFormat::today(), 'in_at' => now(), 'marked_by_guard_id' => $this->guard($r)->id]);
+
+        return response()->json(['on_duty' => true, 'duty_in_at' => GateFormat::time($a->in_at)]);
+    }
+
+    /** POST /api/v1/guard/duty/out - the guard's own check-out. */
+    public function dutyOut(Request $r)
+    {
+        $a = $this->openDuty($r);
+        if (!$a) {
+            return response()->json(['message' => 'You are not on duty.'], 409);
+        }
+        $a->update(['out_at' => now()]);
+
+        return response()->json(['on_duty' => false, 'duty_in_at' => GateFormat::time($a->in_at), 'duty_out_at' => GateFormat::time($a->out_at)]);
+    }
+
+    /** GET /api/v1/guard/duty - this guard's last 30 days of duty. */
+    public function dutyHistory(Request $r)
+    {
+        $rows = GateAttendance::where('society_id', $this->sid($r))->where('person_type', 'guard')->where('person_id', $this->guard($r)->id)
+            ->orderByDesc('id')->limit(60)->get();
+
+        return response()->json(['data' => $rows->map(fn ($a) => GateFormat::attendance($a, $this->guard($r)->name))->values()]);
+    }
+}

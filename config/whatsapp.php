@@ -28,4 +28,7 @@ return [
     // Public base URL Interakt fetches the bill PDF from (it must reach it from the internet).
     // Empty = the app's own URL (APP_URL / the request host).
     'pdf_base_url' => env('WHATSAPP_PDF_BASE_URL', ''),
+    // ELT Society app: login code on WhatsApp. An APPROVED template whose body has one variable {{1}} = the 6-digit code.
+    // Empty = codes are not sent on WhatsApp (the app then uses the member's e-mail).
+    'otp_template' => env('WHATSAPP_OTP_TEMPLATE', ''),
 ];

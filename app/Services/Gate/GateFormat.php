@@ -1,0 +1,120 @@
+<?php
+
+namespace App\Services\Gate;
+
+use App\Models\GateAttendance;
+use App\Models\GateStaff;
+use App\Models\GateVisitor;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+
+/** Shared helpers for the gate screens: India time, flat labels, JSON rows. */
+class GateFormat
+{
+    public const TZ = 'Asia/Kolkata';
+
+    /** Today's date in India (attendance day). */
+    public static function today(): string
+    {
+        return now(self::TZ)->toDateString();
+    }
+
+    /** [start, end] of an India calendar day, in the app's own timezone (how timestamps are stored). */
+    public static function dayRange(?string $date = null): array
+    {
+        $d = $date && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) ? $date : self::today();
+        $start = Carbon::parse($d . ' 00:00:00', self::TZ)->setTimezone(config('app.timezone'));
+
+        return [$start, $start->copy()->addDay()->subSecond()];
+    }
+
+    public static function time(?CarbonInterface $t): ?string
+    {
+        return $t ? $t->copy()->setTimezone(self::TZ)->format('Y-m-d H:i') : null;
+    }
+
+    /** member id => ['flat' => 'B-1204', 'member_name' => 'Rahul Sharma'] for the given ids (one query each table). */
+    public static function flats(array $memberIds): array
+    {
+        $memberIds = array_values(array_unique(array_filter(array_map('intval', $memberIds))));
+        if (!$memberIds) {
+            return [];
+        }
+        $rows = DB::table('members')->whereIn('id', $memberIds)->get(['id', 'flat_no', 'wing_id', 'member_prefix', 'member_name']);
+        $wings = DB::table('wings')->whereIn('id', $rows->pluck('wing_id')->filter()->unique()->all())->pluck('wing_name', 'id');
+        $out = [];
+        foreach ($rows as $r) {
+            $wing = $r->wing_id ? ($wings[$r->wing_id] ?? null) : null;
+            $out[(int) $r->id] = [
+                'flat' => trim(($wing ? $wing . '-' : '') . $r->flat_no, '-'),
+                'member_name' => trim(($r->member_prefix ? $r->member_prefix . ' ' : '') . $r->member_name),
+            ];
+        }
+
+        return $out;
+    }
+
+    public static function visitor(GateVisitor $v, array $flats): array
+    {
+        $f = $flats[(int) $v->member_id] ?? ['flat' => '', 'member_name' => ''];
+
+        return [
+            'id' => $v->id,
+            'member_id' => (int) $v->member_id,
+            'flat' => $f['flat'],
+            'member_name' => $f['member_name'],
+            'visitor_name' => $v->visitor_name,
+            'mobile' => $v->mobile,
+            'purpose' => $v->purpose,
+            'vehicle_no' => $v->vehicle_no,
+            'people' => (int) $v->people,
+            'status' => $v->status,
+            'approved_by' => $v->approved_by,
+            'note' => $v->note,
+            'pass_code' => $v->pass_code ?? null,
+            'valid_on' => $v->valid_on ? $v->valid_on->format('Y-m-d') : null,
+            'created_at' => self::time($v->created_at),
+            'decided_at' => self::time($v->decided_at),
+            'in_at' => self::time($v->in_at),
+            'out_at' => self::time($v->out_at),
+        ];
+    }
+
+    /** @param iterable<GateVisitor> $list */
+    public static function visitors(iterable $list): array
+    {
+        $list = collect($list);
+        $flats = self::flats($list->pluck('member_id')->all());
+
+        return $list->map(fn (GateVisitor $v) => self::visitor($v, $flats))->values()->all();
+    }
+
+    public static function staff(GateStaff $s, ?GateAttendance $today, array $flats): array
+    {
+        return [
+            'id' => $s->id,
+            'name' => $s->name,
+            'mobile' => $s->mobile,
+            'staff_type' => $s->staff_type,
+            'flat' => $s->member_id ? ($flats[(int) $s->member_id]['flat'] ?? '') : null,
+            'inside' => $today !== null && $today->out_at === null,
+            'in_at' => self::time($today?->in_at),
+            'out_at' => self::time($today?->out_at),
+        ];
+    }
+
+    public static function attendance(GateAttendance $a, string $name, string $extra = ''): array
+    {
+        return [
+            'id' => $a->id,
+            'person_type' => $a->person_type,
+            'person_id' => (int) $a->person_id,
+            'name' => $name,
+            'extra' => $extra,
+            'date' => (string) $a->att_date,
+            'in_at' => self::time($a->in_at),
+            'out_at' => self::time($a->out_at),
+        ];
+    }
+}

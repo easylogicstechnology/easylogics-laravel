@@ -35,6 +35,18 @@
         <div class="menu-label">Main</div>
         <a href="{{ route('society.dashboard') }}" class="{{ request()->routeIs('society.dashboard') ? 'active' : '' }}"><i class="fa fa-tachometer"></i>Dashboard</a>
 
+        {{-- ELT Society mobile app: security guards, daily help, gate register, notices, complaints --}}
+        @if (\Illuminate\Support\Facades\Route::has('society.memberApp.guards'))
+        <div class="menu-label menu-toggle"><span><i class="fa fa-mobile"></i>ELT Society App</span> <span class="caret-icon">&#9656;</span></div>
+        <div class="submenu">
+            <a href="{{ route('society.memberApp.guards') }}" class="{{ request()->routeIs('society.memberApp.guards*') ? 'active' : '' }}">Security Guards</a>
+            <a href="{{ route('society.memberApp.staff') }}" class="{{ request()->routeIs('society.memberApp.staff*') ? 'active' : '' }}">Daily Help / Staff</a>
+            <a href="{{ route('society.memberApp.register') }}" class="{{ request()->routeIs('society.memberApp.register') ? 'active' : '' }}">Gate Register</a>
+            <a href="{{ route('society.memberApp.notices') }}" class="{{ request()->routeIs('society.memberApp.notices*') ? 'active' : '' }}">App Notices</a>
+            <a href="{{ route('society.memberApp.complaints') }}" class="{{ request()->routeIs('society.memberApp.complaints*') ? 'active' : '' }}">App Complaints</a>
+        </div>
+        @endif
+
         @if(\App\Support\SocietyMenuAccess::section('Society'))
         <div class="menu-label menu-toggle"><span><i class="fa fa-building"></i>Society</span> <span class="caret-icon">&#9656;</span></div>
         <div class="submenu">
