@@ -3372,32 +3372,79 @@ class SocietyModuleController extends Controller
         return redirect()->route('society.allGeneratedBills')->with('error', "No {$label} found between {$fromDate} and {$toDate} for the current financial year - nothing was deleted.");
     }
 
+    /**
+     * CakePHP SocietysMembers::member_logins: every active member of this society without a login gets one
+     * (username = first name@flat_memberId, random password, CakePHP sha1 hash so the website and the mobile app
+     * accept it) and members.user_id is linked. The new usernames + passwords are shown ONCE on the page
+     * (and as a CSV download) for the society office to hand to the members.
+     */
     public function createMemberLogins(Request $request)
     {
         $societyId = $this->societyId();
 
         if ($request->isMethod('post') && $request->input('createlogin')) {
-            $members = Member::where('society_id', $societyId)->where('status', 1)->get();
-            $created = 0;
-            foreach ($members as $member) {
-                if (!$member->member_email) continue;
-                $existingUser = \App\Models\User::where('email', $member->member_email)->first();
-                if ($existingUser) continue;
+            $members = Member::where('society_id', $societyId)->where('status', 1)
+                ->where(fn ($q) => $q->whereNull('user_id')->orWhere('user_id', 0)
+                    ->orWhereNotExists(fn ($s) => $s->select(DB::raw(1))->from('users')->whereColumn('users.id', 'members.user_id')))
+                ->orderBy('id')->get(['id', 'member_name', 'flat_no', 'member_email', 'member_phone']);
+            $hasher = new \App\Hashing\LegacyCakeHasher();
+            $created = [];
+            DB::transaction(function () use ($members, $hasher, &$created) {
+                foreach ($members as $m) {
+                    $first = preg_replace('/[^A-Za-z0-9]/', '', explode(' ', trim((string) $m->member_name))[0] ?? '') ?: 'member';
+                    $username = $first . '@' . preg_replace('/\s+/', '', (string) $m->flat_no) . '_' . $m->id;
+                    if (\App\Models\User::where('username', $username)->exists()) {
+                        $username .= '_' . random_int(10, 99);
+                    }
+                    $password = $this->randomPassword();
+                    $user = new \App\Models\User();
+                    $user->forceFill([
+                        'username' => $username,
+                        'password' => $hasher->make($password),
+                        'role' => 'Member',
+                        'access_level' => 4,
+                        'added_by' => Auth::id(),
+                        'status' => 1,
+                    ])->save();
+                    Member::where('id', $m->id)->update(['user_id' => $user->id]);
+                    $created[] = ['member_id' => $m->id, 'name' => $m->member_name, 'flat' => $m->flat_no, 'username' => $username, 'password' => $password];
+                }
+            });
 
-                $password = $this->randomPassword();
-                \App\Models\User::create([
-                    'name' => trim($member->member_prefix . ' ' . $member->member_name),
-                    'email' => $member->member_email,
-                    'password' => bcrypt($password),
-                    'role' => 'Member',
-                    'status' => 1,
-                ]);
-                $created++;
+            if (!$created) {
+                return redirect()->route('society.createMemberLogins')->with('info', 'All members already have a login.');
             }
-            return redirect()->route('society.createMemberLogins')->with('success', "{$created} member logins created.");
+            $request->session()->put('new_member_logins', $created);
+            return redirect()->route('society.createMemberLogins')->with('success', count($created) . ' member login(s) created. Note the passwords now - they are shown only once.');
         }
 
-        return view('society.modules.create-member-logins');
+        if ($request->query('download') && $request->session()->has('new_member_logins')) {
+            $rows = $request->session()->get('new_member_logins');
+            return response()->streamDownload(function () use ($rows) {
+                $out = fopen('php://output', 'w');
+                fwrite($out, "\xEF\xBB\xBF");
+                fputcsv($out, ['Member ID', 'Flat No', 'Member Name', 'Username', 'Password']);
+                foreach ($rows as $r) {
+                    fputcsv($out, [$r['member_id'], $r['flat'], $r['name'], $r['username'], $r['password']]);
+                }
+                fclose($out);
+            }, 'Member_Logins.csv', ['Content-Type' => 'text/csv']);
+        }
+
+        // shown once: taken out of the session on this page view (the CSV link still works from this page)
+        $newLogins = $request->session()->get('new_member_logins', []);
+        if ($newLogins && !$request->query('keep')) {
+            $request->session()->forget('new_member_logins');
+            $request->session()->flash('new_member_logins', $newLogins);
+        }
+
+        $members = Member::where('members.society_id', $societyId)->where('members.status', 1)
+            ->leftJoin('users', 'users.id', '=', 'members.user_id')
+            ->orderBy('members.id')
+            ->get(['members.id', 'members.flat_no', 'members.member_name', 'members.user_id', 'users.username']);
+        $withoutLogin = $members->filter(fn ($m) => empty($m->user_id) || empty($m->username))->count();
+
+        return view('society.modules.create-member-logins', compact('members', 'withoutLogin', 'newLogins'));
     }
 
     private function randomPassword($length = 8)
