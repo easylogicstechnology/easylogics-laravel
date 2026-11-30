@@ -2238,7 +2238,7 @@ class SocietyModuleController extends Controller
                 return redirect()->route('society.memberTariffUpload')->with('error', 'The file has no member rows.');
             }
 
-            $result = $this->importTariffRows($societyId, $rows);
+            $result = DB::transaction(fn () => $this->importTariffRows($societyId, $rows));
 
             if ($result['amounts'] === 0) {
                 return redirect()->route('society.memberTariffUpload')->with('error', 'Nothing was saved. ' . implode(' ', $result['notes'] ?: ['No amounts were found in the file.']));
@@ -2453,8 +2453,14 @@ class SocietyModuleController extends Controller
         $filename = 'Member_Tariff.csv';
         $headers = ['Content-Type' => 'text/csv', 'Content-Disposition' => "attachment; filename=\"{$filename}\""];
 
-        $callback = function () use ($members, $ledgerHeads, $societyId) {
+        $memberIds = $members->pluck('id')->all();
+        $allTariffs = MemberTariff::where('society_id', $societyId)->whereIn('member_id', $memberIds)
+            ->get(['member_id', 'ledger_head_id', 'amount'])->groupBy('member_id');
+        $allDetails = MemberTariffDetail::whereIn('member_id', $memberIds)->pluck('remark', 'member_id');
+
+        $callback = function () use ($members, $ledgerHeads, $allTariffs, $allDetails) {
             $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF"); // UTF-8 mark so Excel shows names correctly
             $headerRow = ['Member ID', 'Flat No', 'Member Name'];
             foreach ($ledgerHeads as $lh) {
                 $headerRow[] = $lh->title . '|*|' . $lh->id;
@@ -2463,14 +2469,12 @@ class SocietyModuleController extends Controller
             fputcsv($out, $headerRow);
 
             foreach ($members as $m) {
-                $tariffs = MemberTariff::where('society_id', $societyId)
-                    ->where('member_id', $m->id)->get()->keyBy('ledger_head_id');
-                $tariffDetail = MemberTariffDetail::where('member_id', $m->id)->first();
+                $tariffs = ($allTariffs[$m->id] ?? collect())->keyBy('ledger_head_id');
                 $row = [$m->id, $m->flat_no, $m->member_name];
                 foreach ($ledgerHeads as $lh) {
                     $row[] = isset($tariffs[$lh->id]) ? $tariffs[$lh->id]->amount : '';
                 }
-                $row[] = $tariffDetail->remark ?? '';
+                $row[] = $allDetails[$m->id] ?? '';
                 fputcsv($out, $row);
             }
             fclose($out);
