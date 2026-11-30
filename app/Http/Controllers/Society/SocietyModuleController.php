@@ -2224,72 +2224,206 @@ class SocietyModuleController extends Controller
         if ($request->isMethod('post') && $request->hasFile('member_tariff_csv')) {
             $file = $request->file('member_tariff_csv');
             $ext = strtolower($file->getClientOriginalExtension());
-            if ($ext !== 'csv') {
-                return redirect()->route('society.memberTariffUpload')->with('error', 'Please upload a CSV file.');
+            if (!in_array($ext, ['csv', 'xlsx', 'xls'], true)) {
+                return redirect()->route('society.memberTariffUpload')->with('error', 'Please upload the tariff file as CSV or Excel (.xlsx).');
             }
 
-            $handle = fopen($file->getRealPath(), 'r');
-            $headerRow = fgetcsv($handle);
-
-            $memberTariffPost = [];
-            while (($row = fgetcsv($handle)) !== false) {
-                $count = count($row);
-                $memberId = $row[1] ?? '';
-                if (empty($memberId)) continue;
-
-                for ($i = 3; $i < $count; $i++) {
-                    $headerVal = $headerRow[$i] ?? '';
-                    $tariffNameArray = explode('|*|', $headerVal);
-                    $tariffID = $tariffNameArray[1] ?? '';
-                    $tariffName = $tariffNameArray[0] ?? '';
-
-                    if (!empty($tariffID)) {
-                        $memberTariffPost[$memberId][$tariffID] = $row[$i] ?? 0;
-                    }
-                    if (!empty($tariffName) && empty($tariffID)) {
-                        $memberTariffPost[$memberId]['Remark'] = $row[$i] ?? '';
-                    }
-                }
+            try {
+                $rows = $this->readTariffSheet($file->getRealPath(), $ext);
+            } catch (\Throwable $e) {
+                report($e);
+                return redirect()->route('society.memberTariffUpload')->with('error', 'Could not read this file. Download the tariff CSV again, fill the amounts and upload it.');
             }
-            fclose($handle);
-
-            $failCnt = 0;
-            foreach ($memberTariffPost as $memberId => $membTariffDetails) {
-                $member = Member::where('id', $memberId)->where('society_id', $societyId)->first();
-                if (!$member) continue;
-
-                $tariffSerialNo = 1;
-                foreach ($membTariffDetails as $ledgerHeadId => $tariffAmount) {
-                    if ($tariffAmount !== '' && $ledgerHeadId !== 'Remark') {
-                        try {
-                            MemberTariff::updateOrCreate(
-                                ['society_id' => $societyId, 'member_id' => $memberId, 'ledger_head_id' => $ledgerHeadId],
-                                ['amount' => $tariffAmount, 'tariff_serial' => $tariffSerialNo, 'updated_date' => now()]
-                            );
-                        } catch (\Exception $e) {
-                            $failCnt++;
-                        }
-                        $tariffSerialNo++;
-                    }
-
-                    if ($ledgerHeadId === 'Remark') {
-                        try {
-                            MemberTariffDetail::updateOrCreate(
-                                ['member_id' => $memberId],
-                                ['remark' => $tariffAmount, 'tariff_effective_since' => now()->format('Y-m-d'), 'updated_date' => now()]
-                            );
-                        } catch (\Exception $e) {
-                            $failCnt++;
-                        }
-                    }
-                }
+            if (count($rows) < 2) {
+                return redirect()->route('society.memberTariffUpload')->with('error', 'The file has no member rows.');
             }
 
-            $message = $failCnt > 0 ? 'Member Tariff Uploaded With Some Errors' : 'Member Tariff Uploaded Successfully';
-            return redirect()->route('society.memberTariff')->with('success', $message);
+            $result = $this->importTariffRows($societyId, $rows);
+
+            if ($result['amounts'] === 0) {
+                return redirect()->route('society.memberTariffUpload')->with('error', 'Nothing was saved. ' . implode(' ', $result['notes'] ?: ['No amounts were found in the file.']));
+            }
+            $msg = "Member Tariff uploaded: {$result['members']} member(s), {$result['amounts']} amount(s) saved.";
+            if ($result['notes']) {
+                $msg .= ' ' . implode(' ', $result['notes']);
+            }
+            return redirect()->route('society.memberTariff')->with('success', $msg);
         }
 
         return view('society.modules.member-tariff-upload', compact('buildings'));
+    }
+
+    /** Rows of a CSV (comma / semicolon / tab, with or without a UTF-8 BOM) or Excel sheet, as arrays of trimmed strings. */
+    private function readTariffSheet(string $path, string $ext): array
+    {
+        if ($ext !== 'csv') {
+            $sheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path)->getActiveSheet();
+            return array_map(fn ($r) => array_map(fn ($v) => trim((string) $v), $r), $sheet->toArray(null, true, false, false));
+        }
+        $text = (string) file_get_contents($path);
+        $text = preg_replace('/^\xEF\xBB\xBF/', '', $text);
+        if (!mb_check_encoding($text, 'UTF-8')) {
+            $text = mb_convert_encoding($text, 'UTF-8', 'Windows-1252');
+        }
+        $first = strtok($text, "\r\n") ?: '';
+        $delims = [',' => substr_count($first, ','), ';' => substr_count($first, ';'), "\t" => substr_count($first, "\t")];
+        arsort($delims);
+        $delim = array_key_first($delims);
+        $h = fopen('php://temp', 'r+');
+        fwrite($h, $text);
+        rewind($h);
+        $rows = [];
+        while (($r = fgetcsv($h, 0, $delim)) !== false) {
+            if ($r === [null]) continue;
+            $rows[] = array_map(fn ($v) => trim((string) $v), $r);
+        }
+        fclose($h);
+        return $rows;
+    }
+
+    /**
+     * Saves the tariff amounts of a downloaded (and edited) tariff sheet. Columns are recognised by their heading:
+     * "Member ID", "Flat No", "Member Name", "Remark", and one column per ledger head - either "Title|*|id" (the
+     * downloaded file) or just the head's title. A row's member is found by its Member ID; only a row without a
+     * Member ID falls back to Flat No (+ name when a flat number is used twice). A blank cell leaves that head untouched.
+     * Returns ['members' => n, 'amounts' => n, 'notes' => [plain-language warnings]].
+     */
+    private function importTariffRows($societyId, array $rows): array
+    {
+        $norm = fn ($s) => strtolower(preg_replace('/\s+/', ' ', trim((string) $s)));
+        $header = array_shift($rows);
+
+        $heads = SocietyLedgerHead::where('society_id', $societyId)->where('status', 1)->get(['id', 'title']);
+        $headIds = $heads->pluck('id')->map(fn ($id) => (int) $id)->flip()->all();
+        $headByTitle = [];
+        foreach ($heads as $lh) {
+            $headByTitle[$norm($lh->title)] ??= (int) $lh->id;
+        }
+
+        $colMember = $colFlat = $colName = $colRemark = null;
+        $headCols = [];
+        $unknown = [];
+        foreach ($header as $i => $title) {
+            $t = $norm($title);
+            if ($t === '') continue;
+            if (str_contains((string) $title, '|*|')) {
+                $id = (int) trim(explode('|*|', (string) $title)[1] ?? '');
+                if (isset($headIds[$id])) {
+                    $headCols[$i] = $id;
+                } else {
+                    $unknown[] = trim(explode('|*|', (string) $title)[0]);
+                }
+            } elseif (in_array($t, ['member id', 'memberid', 'member_id', 'id'], true)) {
+                $colMember = $i;
+            } elseif (in_array($t, ['flat no', 'flat no.', 'flat number', 'flat', 'flat_no', 'unit no', 'shop no'], true)) {
+                $colFlat = $i;
+            } elseif (in_array($t, ['member name', 'name', 'member'], true)) {
+                $colName = $i;
+            } elseif ($t === 'remark' || $t === 'remarks') {
+                $colRemark = $i;
+            } elseif (isset($headByTitle[$t])) {
+                $headCols[$i] = $headByTitle[$t];
+            } else {
+                $unknown[] = trim((string) $title);
+            }
+        }
+        // the original layout without readable headings: Name, Member ID, Flat No, heads...
+        if ($colMember === null && $colFlat === null && count($header) > 3 && $headCols) {
+            [$colName, $colMember, $colFlat] = [0, 1, 2];
+        }
+
+        $notes = [];
+        if (!$headCols) {
+            return ['members' => 0, 'amounts' => 0, 'notes' => ['No column matched a ledger head of this society. Keep the first line (headings) of the downloaded file unchanged.']];
+        }
+        if ($colMember === null && $colFlat === null) {
+            return ['members' => 0, 'amounts' => 0, 'notes' => ['The file needs a "Member ID" or a "Flat No" column.']];
+        }
+
+        $members = Member::where('society_id', $societyId)->where('status', 1)->get(['id', 'flat_no', 'member_name']);
+        $byId = $members->keyBy('id');
+        $byFlat = [];
+        foreach ($members as $m) {
+            $byFlat[$norm($m->flat_no)][] = $m;
+        }
+
+        $hasActive = $this->memberTariffHasActiveColumn();
+        $serials = [];
+        $savedMembers = 0;
+        $saved = 0;
+        $notFound = [];
+        $badAmounts = 0;
+
+        foreach ($rows as $row) {
+            if (!array_filter($row, fn ($v) => $v !== '')) continue;
+            $member = null;
+            $idVal = $colMember !== null ? preg_replace('/\D/', '', (string) ($row[$colMember] ?? '')) : '';
+            if ($idVal !== '') {
+                // Member ID given: only the ID decides (two members can have the same name or flat number)
+                $member = $byId[(int) $idVal] ?? null;
+            } elseif ($colFlat !== null) {
+                $flat = $norm($row[$colFlat] ?? '');
+                $cands = $byFlat[$flat] ?? [];
+                if (count($cands) === 1) {
+                    $member = $cands[0];
+                } elseif (count($cands) > 1 && $colName !== null) {
+                    $name = $norm($row[$colName] ?? '');
+                    $member = collect($cands)->first(fn ($m) => $norm($m->member_name) === $name);
+                }
+            }
+            if (!$member) {
+                $notFound[] = ($colFlat !== null && ($row[$colFlat] ?? '') !== '') ? 'Flat ' . $row[$colFlat] : ('ID ' . ($row[$colMember] ?? '?'));
+                continue;
+            }
+
+            $count = 0;
+            foreach ($headCols as $i => $ledgerHeadId) {
+                $raw = str_replace([',', '₹', 'Rs.', 'Rs', ' '], '', (string) ($row[$i] ?? ''));
+                if ($raw === '') continue;
+                if (!is_numeric($raw)) {
+                    $badAmounts++;
+                    continue;
+                }
+                $serials[$ledgerHeadId] ??= SocietyTariffOrder::where('society_id', $societyId)->where('ledger_head_id', $ledgerHeadId)->value('tariff_serial');
+                $values = ['amount' => $raw, 'tariff_serial' => $serials[$ledgerHeadId], 'updated_date' => now()];
+                if ($hasActive) {
+                    $values['is_active'] = 1;
+                }
+                try {
+                    MemberTariff::updateOrCreate(['society_id' => $societyId, 'member_id' => $member->id, 'ledger_head_id' => $ledgerHeadId], $values);
+                    $count++;
+                } catch (\Throwable $e) {
+                    report($e);
+                    $badAmounts++;
+                }
+            }
+            if ($colRemark !== null && ($row[$colRemark] ?? '') !== '') {
+                try {
+                    MemberTariffDetail::updateOrCreate(
+                        ['member_id' => $member->id],
+                        ['remark' => $row[$colRemark], 'tariff_effective_since' => now()->format('Y-m-d'), 'updated_date' => now()]
+                    );
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+            }
+            if ($count > 0) {
+                $savedMembers++;
+                $saved += $count;
+            }
+        }
+
+        if ($notFound) {
+            $notes[] = count($notFound) . ' row(s) not matched to a member (' . implode(', ', array_slice($notFound, 0, 5)) . (count($notFound) > 5 ? ', ...' : '') . ').';
+        }
+        if ($badAmounts) {
+            $notes[] = "{$badAmounts} cell(s) were not a number and were skipped.";
+        }
+        if ($unknown) {
+            $notes[] = 'Columns not recognised: ' . implode(', ', array_slice($unknown, 0, 5)) . '.';
+        }
+
+        return ['members' => $savedMembers, 'amounts' => $saved, 'notes' => $notes];
     }
 
     public function downloadMemberTariffData(Request $request)
@@ -2321,7 +2455,7 @@ class SocietyModuleController extends Controller
 
         $callback = function () use ($members, $ledgerHeads, $societyId) {
             $out = fopen('php://output', 'w');
-            $headerRow = ['Member Name', 'Member ID', 'Flat No'];
+            $headerRow = ['Member ID', 'Flat No', 'Member Name'];
             foreach ($ledgerHeads as $lh) {
                 $headerRow[] = $lh->title . '|*|' . $lh->id;
             }
@@ -2332,7 +2466,7 @@ class SocietyModuleController extends Controller
                 $tariffs = MemberTariff::where('society_id', $societyId)
                     ->where('member_id', $m->id)->get()->keyBy('ledger_head_id');
                 $tariffDetail = MemberTariffDetail::where('member_id', $m->id)->first();
-                $row = [$m->member_name, $m->id, $m->flat_no];
+                $row = [$m->id, $m->flat_no, $m->member_name];
                 foreach ($ledgerHeads as $lh) {
                     $row[] = isset($tariffs[$lh->id]) ? $tariffs[$lh->id]->amount : '';
                 }

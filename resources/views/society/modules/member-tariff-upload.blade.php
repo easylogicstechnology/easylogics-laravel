@@ -33,8 +33,10 @@
     <form method="POST" action="{{ route('society.memberTariffUpload') }}" enctype="multipart/form-data">
         @csrf
         <div class="form-group">
-            <label>Client CSV</label>
-            <input type="file" name="member_tariff_csv" class="form-control" required>
+            <label>Tariff file (CSV or Excel .xlsx)</label>
+            <input type="file" name="member_tariff_csv" class="form-control" accept=".csv,.xlsx,.xls" required>
+            <small style="display:block; margin-top:6px; color:#666;">Download the file above, fill the amounts and upload it. Keep the first line (headings) as it is.
+                Each row is saved against its <b>Member ID</b> (first column) - do not change it. Only a row without a Member ID is matched by Flat No. A blank cell leaves that head unchanged.</small>
         </div>
         <button type="submit" class="btn btn-success">Upload CSV</button>
     </form>
