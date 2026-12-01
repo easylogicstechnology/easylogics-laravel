@@ -23,4 +23,6 @@ Route::middleware(['auth', EnsureRole::class . ':Society'])->prefix('society/mem
     Route::post('/staff', [GateController::class, 'storeStaff'])->name('staff.store');
     Route::post('/staff/{id}/remove', [GateController::class, 'removeStaff'])->whereNumber('id')->name('staff.remove');
     Route::get('/gate-register', [GateController::class, 'register'])->name('register');
+    Route::get('/gate-register/{id}/photo', [GateController::class, 'visitorPhoto'])->whereNumber('id')->name('register.photo');
+    Route::post('/gate-register/{id}/photo/delete', [GateController::class, 'deleteVisitorPhoto'])->whereNumber('id')->name('register.photo.delete');
 });

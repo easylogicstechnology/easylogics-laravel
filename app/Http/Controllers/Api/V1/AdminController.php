@@ -11,6 +11,7 @@ use App\Models\GateVisitor;
 use App\Models\Member;
 use App\Models\SocietyGuard;
 use App\Services\Gate\GateFormat;
+use App\Services\Gate\VisitorPhoto;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -67,6 +68,26 @@ class AdminController extends Controller
             ->orderByDesc('id')->limit(300)->get();
 
         return response()->json(['date' => $from->copy()->setTimezone(GateFormat::TZ)->toDateString(), 'data' => GateFormat::visitors($list)]);
+    }
+
+    /** GET /api/v1/admin/visitors/{id}/photo - this society's visitor photo. */
+    public function visitorPhoto(Request $r, int $id)
+    {
+        return VisitorPhoto::response(GateVisitor::where('society_id', $this->sid($r))->where('id', $id)->first());
+    }
+
+    /** POST /api/v1/admin/visitors/{id}/photo/delete - the society admin removes a visitor photo. */
+    public function deleteVisitorPhoto(Request $r, int $id)
+    {
+        $v = GateVisitor::where('society_id', $this->sid($r))->where('id', $id)->first();
+        if (!$v) {
+            return response()->json(['message' => 'Visitor not found.'], 404);
+        }
+        if (VisitorPhoto::enabled()) {
+            VisitorPhoto::delete($v);
+        }
+
+        return response()->json(GateFormat::visitors([$v->fresh()])[0]);
     }
 
     /** GET /api/v1/admin/attendance?date=2026-11-29&type=staff|guard */

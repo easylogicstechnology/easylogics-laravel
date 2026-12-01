@@ -49,6 +49,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/visitors', [V1\VisitorController::class, 'index']);
         Route::post('/visitors/{id}/allow', [V1\VisitorController::class, 'allow'])->whereNumber('id');
         Route::post('/visitors/{id}/deny', [V1\VisitorController::class, 'deny'])->whereNumber('id');
+        Route::get('/visitors/{id}/photo', [V1\VisitorController::class, 'photo'])->whereNumber('id');
         Route::get('/my-staff', [V1\VisitorController::class, 'myStaff']);
         Route::get('/society', [V1\SocietyInfoController::class, 'show']);
         Route::get('/payments/config', [V1\PaymentController::class, 'config']);
@@ -65,7 +66,10 @@ Route::prefix('v1')->group(function () {
         Route::get('/dashboard', [V1\GuardController::class, 'dashboard']);
         Route::get('/flats', [V1\GuardController::class, 'flats']);
         Route::get('/visitors', [V1\GuardController::class, 'visitors']);
-        Route::post('/visitors', [V1\GuardController::class, 'storeVisitor']);
+        Route::post('/visitors', [V1\GuardController::class, 'storeVisitor'])->middleware(AppThrottle::class . ':40,1');
+        Route::get('/visitor-lookup', [V1\GuardController::class, 'visitorLookup']);
+        Route::post('/visitors/{id}/photo', [V1\GuardController::class, 'uploadPhoto'])->whereNumber('id')->middleware(AppThrottle::class . ':30,1');
+        Route::get('/visitors/{id}/photo', [V1\GuardController::class, 'photo'])->whereNumber('id');
         Route::post('/visitors/{id}/allow-by-call', [V1\GuardController::class, 'allowByCall'])->whereNumber('id');
         Route::post('/visitors/{id}/in', [V1\GuardController::class, 'markIn'])->whereNumber('id');
         Route::post('/visitors/{id}/out', [V1\GuardController::class, 'markOut'])->whereNumber('id');
@@ -83,6 +87,8 @@ Route::prefix('v1')->group(function () {
     Route::prefix('admin')->middleware([AuthenticateAppRole::class . ':admin', AppThrottle::class . ':120,1'])->group(function () {
         Route::get('/dashboard', [V1\AdminController::class, 'dashboard']);
         Route::get('/visitors', [V1\AdminController::class, 'visitors']);
+        Route::get('/visitors/{id}/photo', [V1\AdminController::class, 'visitorPhoto'])->whereNumber('id');
+        Route::post('/visitors/{id}/photo/delete', [V1\AdminController::class, 'deleteVisitorPhoto'])->whereNumber('id');
         Route::get('/attendance', [V1\AdminController::class, 'attendance']);
         Route::get('/guards', [V1\AdminController::class, 'guards']);
         Route::get('/complaints', [V1\AdminController::class, 'complaints']);

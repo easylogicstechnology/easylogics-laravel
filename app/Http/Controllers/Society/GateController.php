@@ -10,6 +10,7 @@ use App\Models\Member;
 use App\Models\SocietyGuard;
 use App\Models\User;
 use App\Services\Gate\GateFormat;
+use App\Services\Gate\VisitorPhoto;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -159,9 +160,30 @@ class GateController extends Controller
         return view('society.gate.register', [
             'date' => $date,
             'visitors' => GateFormat::visitors($visitors),
+            'photosOn' => VisitorPhoto::enabled(),
             'attendance' => $att->map(fn ($a) => GateFormat::attendance($a,
                 $a->person_type === 'guard' ? ($guards[$a->person_id] ?? 'Guard') : ($staff[$a->person_id]->name ?? 'Staff'),
                 $a->person_type === 'guard' ? 'Security guard' : ($staff[$a->person_id]->staff_type ?? '')))->all(),
         ]);
+    }
+
+    /** GET /society/member-app/gate-register/{id}/photo - a visitor's live photo, this society only. */
+    public function visitorPhoto(int $id)
+    {
+        return VisitorPhoto::response(GateVisitor::where('society_id', $this->sid())->where('id', $id)->first());
+    }
+
+    /** POST /society/member-app/gate-register/{id}/photo/delete */
+    public function deleteVisitorPhoto(int $id)
+    {
+        $v = GateVisitor::where('society_id', $this->sid())->where('id', $id)->first();
+        if (!$v) {
+            abort(404);
+        }
+        if (VisitorPhoto::enabled()) {
+            VisitorPhoto::delete($v);
+        }
+
+        return back()->with('success', 'Photo of ' . $v->visitor_name . ' deleted.');
     }
 }

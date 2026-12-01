@@ -78,6 +78,8 @@ class GateFormat
             'decided_at' => self::time($v->decided_at),
             'in_at' => self::time($v->in_at),
             'out_at' => self::time($v->out_at),
+            'has_photo' => !empty($v->photo_path),
+            'photo_at' => self::time($v->photo_at ?? null),
         ];
     }
 

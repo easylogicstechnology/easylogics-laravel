@@ -9,6 +9,7 @@ use App\Models\GateVisitor;
 use App\Models\Member;
 use App\Models\SocietyGuard;
 use App\Services\Gate\GateFormat;
+use App\Services\Gate\VisitorPhoto;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -96,11 +97,13 @@ class GuardController extends Controller
         return response()->json(['data' => GateFormat::visitors($list)]);
     }
 
-    /** POST /api/v1/guard/visitors {member_id, visitor_name, mobile, purpose, vehicle_no, people, allowed_by_call} */
+    /** POST /api/v1/guard/visitors {member_id, visitor_name, mobile, purpose, vehicle_no, people, allowed_by_call, photo?}
+     *  JSON, or multipart/form-data when the guard took the visitor's live photo (field "photo"). */
     public function storeVisitor(Request $r)
     {
         $sid = $this->sid($r);
-        $data = $r->validate([
+        $photoRules = VisitorPhoto::enabled() ? ['photo' => VisitorPhoto::rules(false)] : [];
+        $data = $r->validate($photoRules + [
             'member_id' => ['required', 'integer'],
             'visitor_name' => ['required', 'string', 'max:100'],
             'mobile' => ['nullable', 'string', 'max:20'],
@@ -113,6 +116,10 @@ class GuardController extends Controller
         $flatOk = Member::where('id', $data['member_id'])->where('society_id', $sid)->where('status', 1)->exists();
         if (!$flatOk) {
             return response()->json(['message' => 'Please choose a flat of this society.'], 422);
+        }
+        $photo = VisitorPhoto::enabled() ? $r->file('photo') : null;
+        if ($photo && ($err = VisitorPhoto::problem($photo))) {
+            return response()->json(['message' => $err, 'errors' => ['photo' => [$err]]], 422);
         }
         $byCall = (bool) ($data['allowed_by_call'] ?? false);
         $v = GateVisitor::create([
@@ -129,8 +136,62 @@ class GuardController extends Controller
             'decided_at' => $byCall ? now() : null,
             'created_by_guard_id' => $this->guard($r)->id,
         ]);
+        $extra = [];
+        if ($photo) {
+            try {
+                VisitorPhoto::store($photo, $v, $this->guard($r)->id);
+            } catch (\Throwable $e) {
+                report($e);
+                $extra['photo_error'] = 'Visitor saved, but the photo could not be saved. Please take it again from the visitor card.';
+            }
+        }
 
-        return response()->json(GateFormat::visitors([$v])[0], 201);
+        return response()->json(GateFormat::visitors([$v->fresh()])[0] + $extra, 201);
+    }
+
+    /** POST /api/v1/guard/visitors/{id}/photo (multipart "photo") - take / retake the live photo of an active visitor. */
+    public function uploadPhoto(Request $r, int $id)
+    {
+        if (!VisitorPhoto::enabled()) {
+            return response()->json(['message' => 'Visitor photos are not set up on the server yet.'], 503);
+        }
+        $v = $this->findVisitor($r, $id);
+        if (!$v) {
+            return response()->json(['message' => 'Visitor not found.'], 404);
+        }
+        if (!in_array($v->status, ['waiting', 'allowed', 'inside'], true)) {
+            return response()->json(['message' => 'A photo can be taken only while the visitor is at the gate or inside.'], 409);
+        }
+        $r->validate(['photo' => VisitorPhoto::rules(true)]);
+        if ($err = VisitorPhoto::problem($r->file('photo'))) {
+            return response()->json(['message' => $err, 'errors' => ['photo' => [$err]]], 422);
+        }
+        VisitorPhoto::store($r->file('photo'), $v, $this->guard($r)->id);
+
+        return response()->json(GateFormat::visitors([$v->fresh()])[0]);
+    }
+
+    /** GET /api/v1/guard/visitors/{id}/photo - the picture (this society's visitors only). */
+    public function photo(Request $r, int $id)
+    {
+        return VisitorPhoto::response($this->findVisitor($r, $id));
+    }
+
+    /** GET /api/v1/guard/visitor-lookup?mobile=98... - a returning visitor: name / purpose of the last visit to THIS society. */
+    public function visitorLookup(Request $r)
+    {
+        $digits = substr(preg_replace('/\D/', '', (string) $r->query('mobile', '')), -10);
+        if (strlen($digits) < 10) {
+            return response()->json(['found' => false]);
+        }
+        $q = GateVisitor::where('society_id', $this->sid($r))->where('mobile', 'like', '%' . substr($digits, -4))->orderByDesc('id')->limit(50)->get(['id', 'visitor_name', 'mobile', 'purpose', 'created_at']);
+        $hits = $q->filter(fn ($v) => substr(preg_replace('/\D/', '', (string) $v->mobile), -10) === $digits)->values();
+        if ($hits->isEmpty()) {
+            return response()->json(['found' => false]);
+        }
+
+        return response()->json(['found' => true, 'visitor_name' => $hits[0]->visitor_name, 'purpose' => $hits[0]->purpose,
+            'visits' => $hits->count(), 'last_at' => GateFormat::time($hits[0]->created_at)]);
     }
 
     /** POST /api/v1/guard/pass-check {code} - a guest shows the member's 6-digit gate pass; returns that visitor (allowed). */

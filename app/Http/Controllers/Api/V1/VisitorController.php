@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\GateStaff;
 use App\Models\GateVisitor;
 use App\Services\Gate\GateFormat;
+use App\Services\Gate\VisitorPhoto;
 use Illuminate\Http\Request;
 
 /** Member side of the gate: see this flat's visitors and allow / deny the ones waiting at the gate. */
@@ -51,6 +52,14 @@ class VisitorController extends Controller
     public function deny(Request $request, int $id)
     {
         return $this->decide($request, $id, 'denied');
+    }
+
+    /** GET /api/v1/visitors/{id}/photo - photo of a visitor to THIS flat only. */
+    public function photo(Request $request, int $id)
+    {
+        $m = $request->attributes->get('appMember');
+
+        return VisitorPhoto::response(GateVisitor::where('society_id', $m->society_id)->where('member_id', $m->id)->where('id', $id)->first());
     }
 
     /** GET /api/v1/my-staff - daily help registered for this flat (attendance is marked by the guard). */
