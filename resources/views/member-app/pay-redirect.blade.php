@@ -7,7 +7,7 @@
 <body><div class="b"><div class="s"></div>
 <div style="font-size:18px;font-weight:700">Opening secure payment</div>
 <div style="opacity:.8;margin-top:6px">Rs. {{ number_format($amount, 2) }} · TrustPe</div>
-<form method="post" name="payment" action="{{ $form['action'] }}">
+<form method="post" name="payment" enctype="multipart/form-data" action="{{ $form['action'] }}">
     <input type="hidden" name="encryptReq" value="{{ $form['encryptReq'] }}">
     <input type="hidden" name="checkSum" value="{{ $form['checkSum'] }}">
     <input type="hidden" name="mid" value="{{ $form['mid'] }}">
