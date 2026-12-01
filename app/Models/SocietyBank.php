@@ -22,9 +22,7 @@ class SocietyBank extends Model
     /** The ifsc_code column exists only after the 2026_12_01 migration - until then IFSC is simply not saved. */
     public static function hasIfsc(): bool
     {
-        static $has = null;
-
-        return $has ??= \Illuminate\Support\Facades\Schema::hasTable('society_banks')
+        return \Illuminate\Support\Facades\Schema::hasTable('society_banks')
             && \Illuminate\Support\Facades\Schema::hasColumn('society_banks', 'ifsc_code');
     }
 
