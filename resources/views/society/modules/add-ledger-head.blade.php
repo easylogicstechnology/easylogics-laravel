@@ -63,6 +63,10 @@
                 <label>Account No</label>
                 <input type="text" name="account_no" class="form-control" value="{{ $bankData->account_no ?? '' }}">
             </div>
+            <div class="form-group" style="margin:0; flex:1; min-width:120px;">
+                <label>IFSC Code</label>
+                <input type="text" name="ifsc_code" class="form-control" maxlength="11" placeholder="e.g. IBKL0000662" style="text-transform:uppercase;" value="{{ old('ifsc_code', $bankData->ifsc_code ?? '') }}">
+            </div>
         </div>
 
         <div style="margin-bottom:16px;">
@@ -94,6 +98,7 @@
                         <th style="min-width:110px;">Opening Balance</th>
                         <th style="min-width:110px;">Bank Branch</th>
                         <th style="min-width:110px;">Account No</th>
+                        <th style="min-width:110px;">IFSC Code</th>
                         <th style="min-width:50px;">TDS Type</th>
                         <th style="min-width:50px;">Is Supplementary Bill</th>
                         <th style="min-width:50px;">Is In Bill Charges</th>
@@ -112,6 +117,7 @@
                         <td><input type="text" name="rows[{{ $i }}][op_amount]" class="form-control" style="font-size:12px; padding:4px 6px;"></td>
                         <td><input type="text" name="rows[{{ $i }}][bank_branch]" class="form-control" style="font-size:12px; padding:4px 6px;"></td>
                         <td><input type="text" name="rows[{{ $i }}][account_no]" class="form-control" style="font-size:12px; padding:4px 6px;"></td>
+                        <td><input type="text" name="rows[{{ $i }}][ifsc_code]" class="form-control" maxlength="11" style="font-size:12px; padding:4px 6px; text-transform:uppercase;"></td>
                         <td style="text-align:center;"><input type="checkbox" name="rows[{{ $i }}][tds_type]" value="1"></td>
                         <td style="text-align:center;"><input type="checkbox" name="rows[{{ $i }}][is_supplementary_bill]" value="1"></td>
                         <td style="text-align:center;"><input type="checkbox" name="rows[{{ $i }}][is_in_bill_charges]" value="1"></td>

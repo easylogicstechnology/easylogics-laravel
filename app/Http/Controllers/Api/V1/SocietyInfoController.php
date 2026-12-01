@@ -37,8 +37,10 @@ class SocietyInfoController extends Controller
         if (Schema::hasTable('society_banks')) {
             $banks = DB::table('society_banks as b')->leftJoin('society_ledger_heads as h', 'h.id', '=', 'b.bank_ledger_head_id')
                 ->where('b.society_id', $sid)->whereNotNull('b.account_no')->where('b.account_no', '<>', '')
-                ->orderBy('b.id')->limit(3)->get(['h.title as bank', 'b.branch', 'b.account_no'])
-                ->map(fn ($b) => ['bank' => trim((string) $b->bank), 'branch' => trim((string) $b->branch), 'account_no' => trim((string) $b->account_no)])->values();
+                ->orderBy('b.id')->limit(3)
+                ->get(array_merge(['h.title as bank', 'b.branch', 'b.account_no'], \App\Models\SocietyBank::hasIfsc() ? ['b.ifsc_code'] : []))
+                ->map(fn ($b) => ['bank' => trim((string) $b->bank), 'branch' => trim((string) $b->branch), 'account_no' => trim((string) $b->account_no),
+                    'ifsc' => trim((string) ($b->ifsc_code ?? ''))])->values();
         }
 
         return response()->json([

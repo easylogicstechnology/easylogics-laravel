@@ -331,17 +331,27 @@ class SocietyModuleController extends Controller
 
                 $bankBranch = $request->input('bank_branch');
                 $accountNo = $request->input('account_no');
-                if ($bankBranch || $accountNo) {
-                    SocietyBank::updateOrCreate(
-                        ['bank_ledger_head_id' => $id, 'society_id' => $societyId],
-                        ['branch' => $bankBranch ?? '', 'account_no' => $accountNo ?? '']
-                    );
+                $ifsc = SocietyBank::cleanIfsc($request->input('ifsc_code'));
+                if (!SocietyBank::validIfsc($ifsc)) {
+                    return back()->withInput()->with('error', 'IFSC code should be 11 characters, like IBKL0000662 (4 letters, 0, then 6 letters / digits).');
+                }
+                if ($bankBranch || $accountNo || $ifsc !== '') {
+                    $bank = ['branch' => $bankBranch ?? '', 'account_no' => $accountNo ?? ''];
+                    if (SocietyBank::hasIfsc()) {
+                        $bank['ifsc_code'] = $ifsc !== '' ? $ifsc : null;
+                    }
+                    SocietyBank::updateOrCreate(['bank_ledger_head_id' => $id, 'society_id' => $societyId], $bank);
                 }
 
                 return redirect()->route('society.ledgerHeads')->with('success', 'Ledger head updated successfully.');
             }
 
             $rows = $request->input('rows', []);
+            foreach ($rows as $n => $row) {
+                if (!empty($row['title']) && !SocietyBank::validIfsc(SocietyBank::cleanIfsc($row['ifsc_code'] ?? ''))) {
+                    return back()->withInput()->with('error', 'Row ' . ($n + 1) . ': IFSC code should be 11 characters, like IBKL0000662.');
+                }
+            }
             $subCategoryId = $request->input('society_head_sub_category_id', '');
             $accountCategoryId = $request->input('account_category_id', '');
             $accountHeadId = $request->input('account_head_id', '');
@@ -372,13 +382,18 @@ class SocietyModuleController extends Controller
 
                 $saved = SocietyLedgerHead::create($ledgerData);
 
-                if ($saved && (!empty($row['bank_branch']) || !empty($row['account_no']))) {
-                    SocietyBank::create([
+                $rowIfsc = SocietyBank::cleanIfsc($row['ifsc_code'] ?? '');
+                if ($saved && (!empty($row['bank_branch']) || !empty($row['account_no']) || $rowIfsc !== '')) {
+                    $bank = [
                         'society_id' => $societyId,
                         'bank_ledger_head_id' => $saved->id,
                         'branch' => $row['bank_branch'] ?? '',
                         'account_no' => $row['account_no'] ?? '',
-                    ]);
+                    ];
+                    if (SocietyBank::hasIfsc()) {
+                        $bank['ifsc_code'] = $rowIfsc !== '' ? $rowIfsc : null;
+                    }
+                    SocietyBank::create($bank);
                 }
                 $savedCount++;
             }
