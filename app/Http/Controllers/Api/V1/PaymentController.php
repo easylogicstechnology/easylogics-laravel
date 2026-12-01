@@ -23,6 +23,12 @@ use Illuminate\Support\Facades\URL;
  */
 class PaymentController extends Controller
 {
+    /**
+     * A "not paid" answer from the status API alone (member did not come back from TrustPe) is final only after
+     * this long - before that the member may still be on TrustPe's page, so the payment stays "pending".
+     */
+    public const FINAL_AFTER_MINUTES = 30;
+
     private function ready()
     {
         if (!Schema::hasTable('app_payments')) {
@@ -92,8 +98,9 @@ class PaymentController extends Controller
         if (!$p) {
             return response()->json(['message' => 'Payment not found'], 404);
         }
-        // still open after the member returned? ask TrustPe once a minute
-        if (in_array($p->status, ['pending'], true) && $p->txn_ref_id && TrustPeGateway::ready()
+        // still open? ask TrustPe once a minute - by order id, so this also works when the member closed the
+        // browser before TrustPe sent them back (then we never got a txnRefId)
+        if ($p->status === 'pending' && TrustPeGateway::ready()
             && (!$p->checked_at || $p->checked_at->lt(now()->subMinute()))) {
             $this->confirm($p, null);
         }
@@ -177,7 +184,7 @@ class PaymentController extends Controller
             ? $gw->readResponse((string) $request->input('respData', ''), (string) $request->input('checkSum', ''), (string) $request->input('mid', ''))
             : null;
         if ($r === null) {
-            Log::warning('TrustPe return: response could not be verified (MID / checksum).');
+            Log::warning('TrustPe return: response could not be verified - ' . ($gw->lastError ?? 'online payment is switched off'));
 
             return response()->view('member-app.pay-result', ['ok' => false, 'title' => 'Could not verify the payment', 'text' => 'If money was taken from your account, it will show in the app after the society checks it.'], 400);
         }
@@ -197,6 +204,14 @@ class PaymentController extends Controller
         ]);
     }
 
+    /** payments:reconcile - settle one open payment with TrustPe's status API. Returns the new status. */
+    public function reconcile(AppPayment $p): string
+    {
+        $this->confirm($p, null);
+
+        return (string) $p->fresh()->status;
+    }
+
     /** Saves the result after checking order, amount and (when it answers) TrustPe's status API. */
     private function confirm(AppPayment $p, ?array $fromReturn): void
     {
@@ -206,7 +221,10 @@ class PaymentController extends Controller
         $gw = new TrustPeGateway();
         $expectedPaise = TrustPeGateway::paise((float) $p->amount);
         $txnRef = $fromReturn['txnRefId'] ?? $p->txn_ref_id;
-        $status = $txnRef ? $gw->status($p->order_id, $expectedPaise, (string) $txnRef) : null;
+        $status = $gw->status($p->order_id, $expectedPaise, (string) ($txnRef ?? ''));
+        if ($status === null && $gw->lastError !== null && $fromReturn === null) {
+            Log::info('TrustPe status ' . $p->order_id . ': ' . $gw->lastError);
+        }
         $r = $status ?? $fromReturn;
         $update = ['checked_at' => now()];
         if ($r) {
@@ -221,8 +239,10 @@ class PaymentController extends Controller
             } elseif (TrustPeGateway::isSuccess($r) && !$amountOk) {
                 $update += ['status' => 'pending', 'note' => 'Amount / order mismatch - check with TrustPe'];
                 Log::warning('TrustPe: amount/order mismatch for ' . $p->order_id);
-            } else {
+            } elseif ($fromReturn !== null || ($p->created_at && $p->created_at->lt(now()->subMinutes(self::FINAL_AFTER_MINUTES)))) {
                 $update += ['status' => 'failed'];
+            } else {
+                $update += ['note' => 'TrustPe: not paid yet - checked again later'];   // member may still be paying
             }
         }
         $p->update($update);

@@ -27,6 +27,9 @@ class TrustPeGateway
 
     private const STATUS_SEQ = ['mid', 'amount', 'txnRefId', 'orderId'];
 
+    /** Why the last readResponse() / status() gave null - for the log only (never contains a key or the raw data). */
+    public ?string $lastError = null;
+
     public static function ready(): bool
     {
         return config('trustpe.enabled') && config('trustpe.mid') !== '' && config('trustpe.secret_key') !== '' && config('trustpe.salt_key') !== '';
@@ -54,21 +57,48 @@ class TrustPeGateway
     /** TrustPe's response (posted to our return URL): decrypted fields, or null when the MID or checksum is wrong. */
     public function readResponse(string $respData, string $checkSum, string $mid): ?array
     {
-        if (!hash_equals((string) config('trustpe.mid'), $mid)) {
+        $this->lastError = null;
+        if (!hash_equals((string) config('trustpe.mid'), trim($mid))) {
+            $this->lastError = $mid === '' ? 'no mid in the response' : 'MID mismatch';
+
             return null;
         }
-        $r = $this->fields((string) $this->decrypt($respData), self::RESPONSE_SEQ);
+
+        return $this->verified((string) $this->decrypt($respData), $checkSum);
+    }
+
+    /** Decrypted response fields if the checksum matches; sets lastError otherwise. */
+    private function verified(string $plain, string $checkSum): ?array
+    {
+        if ($plain === '') {
+            $this->lastError = 'respData could not be decrypted (wrong secret key, or empty / damaged data)';
+
+            return null;
+        }
+        $r = $this->fields($plain, self::RESPONSE_SEQ);
         if ($r === null) {
+            $this->lastError = 'decrypted data has no order id';
+
             return null;
         }
         $expected = $this->checksum($r['orderId'] . ',' . $r['payAmount'] . ',' . $r['responseCode'] . ',' . $r['responseMessage']);
+        if (!hash_equals($expected, strtoupper(trim($checkSum)))) {
+            $this->lastError = 'checksum mismatch (wrong salt key, or the data was changed) for ' . $r['orderId'];
 
-        return hash_equals($expected, strtoupper(trim($checkSum))) ? $r : null;
+            return null;
+        }
+
+        return $r;
     }
 
-    /** Asks TrustPe for the transaction status (server to server). Null when it cannot be read or verified. */
-    public function status(string $orderId, int $amountPaise, string $txnRefId): ?array
+    /**
+     * Asks TrustPe for the transaction status (server to server). Null when it cannot be read or verified.
+     * As in TrustPe's kit only the order id is required: txnRefId may be '' (member closed the browser before
+     * TrustPe sent them back, so we never got it) - that is how stuck "pending" payments get settled.
+     */
+    public function status(string $orderId, int $amountPaise, string $txnRefId = ''): ?array
     {
+        $this->lastError = null;
         $f = ['mid' => config('trustpe.mid'), 'amount' => $amountPaise, 'txnRefId' => $txnRefId, 'orderId' => $orderId];
         $plain = implode(',', array_map(fn ($k) => $this->clean($f[$k]), self::STATUS_SEQ));
         try {
@@ -78,19 +108,24 @@ class TrustPeGateway
                 'mid' => config('trustpe.mid'),
             ]);
         } catch (\Throwable $e) {
+            $this->lastError = 'status API not reachable';
+
             return null;
         }
         $d = $res->json('data');
         if (!is_array($d) || !hash_equals((string) config('trustpe.mid'), (string) ($d['mid'] ?? ''))) {
-            return null;
-        }
-        $r = $this->fields((string) $this->decrypt((string) ($d['respData'] ?? '')), self::RESPONSE_SEQ);
-        if ($r === null) {
-            return null;
-        }
-        $expected = $this->checksum($r['orderId'] . ',' . $r['payAmount'] . ',' . $r['responseCode'] . ',' . $r['responseMessage']);
+            $this->lastError = 'status API: HTTP ' . $res->status() . ', no answer for this order / MID';
 
-        return hash_equals($expected, strtoupper(trim((string) ($d['checkSum'] ?? '')))) ? $r : null;
+            return null;
+        }
+        $r = $this->verified((string) $this->decrypt((string) ($d['respData'] ?? '')), (string) ($d['checkSum'] ?? ''));
+        if ($r !== null && $r['orderId'] !== $orderId) {
+            $this->lastError = 'status API answered for another order';
+
+            return null;
+        }
+
+        return $r;
     }
 
     public static function isSuccess(array $r): bool
@@ -136,7 +171,18 @@ class TrustPeGateway
 
     private function decrypt(string $data): string|false
     {
-        return openssl_decrypt((string) base64_decode($data, true), self::CIPHER, $this->key(), OPENSSL_RAW_DATA, str_repeat("\0", 16));
+        // a "+" in the base64 can arrive as a space when the form post is not encoded - put it back first,
+        // then decode strictly, or leniently like TrustPe's own kit does
+        $data = str_replace(' ', '+', trim($data));
+        $raw = base64_decode($data, true);
+        if ($raw === false) {
+            $raw = base64_decode($data);
+        }
+        if ($raw === false || $raw === '') {
+            return false;
+        }
+
+        return openssl_decrypt($raw, self::CIPHER, $this->key(), OPENSSL_RAW_DATA, str_repeat("\0", 16));
     }
 
     private function checksum(string $data): string
