@@ -8,9 +8,10 @@ use Illuminate\Http\Request;
 // Server-only settings (mail password, session path...) live in .env.secrets: gitignored, so the deploy's
 // `git reset --hard` never overwrites it and no password ends up in the repository. Loaded first and immutable,
 // so a value here wins over the same key in the tracked .env / .env.production.
-if (is_file(dirname(__DIR__).'/.env.secrets')) {
-    Dotenv\Dotenv::createImmutable(dirname(__DIR__), '.env.secrets')->safeLoad();
-}
+// EnvGuard: paste marks ([200~), empty values and a broken APP_KEY in this file are skipped instead of
+// taking the whole site down - check with `php artisan env:check`.
+require_once __DIR__.'/../app/Support/EnvGuard.php';
+\App\Support\EnvGuard::loadSecrets(dirname(__DIR__).'/.env.secrets');
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(

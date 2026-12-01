@@ -130,13 +130,16 @@ server exists.)
 
 ### What a deploy does (`deploy.sh`)
 
+0. Checks the `APP_KEY` in `.env` / `.env.secrets` (`.github/scripts/check-env-key.php`). Broken or
+   missing → the deploy stops here and the site keeps its current code and config.
 1. Snapshots any uncommitted server edits to `../deploy-backups/`.
 2. `git fetch` + `git reset --hard origin/production`.
 3. `php artisan down` (maintenance mode; brought back up even on failure).
 4. `composer install --no-dev --optimize-autoloader`.
 5. Fixes `storage/` + `bootstrap/cache` permissions, `storage:link`.
 6. `php artisan migrate --force` *only if* `RUN_MIGRATIONS=1`.
-7. Rebuilds config/route/view caches.
+7. Rebuilds config/route/view caches, then `php artisan env:check`: if the cached key is broken the
+   cache is removed and the deploy fails (red in GitHub Actions).
 8. Health check: `GET $SITE_URL` must return HTTP 200.
 
 ---
@@ -145,7 +148,9 @@ server exists.)
 
 - **Rotate `APP_KEY`.** The repo is public and `.env` was committed in history, so the
   old key/secrets are exposed. `php artisan key:generate` on the server (step 2) fixes
-  the key. Rotate the DB and mail passwords too if they were ever in a committed `.env`.
+  the key — **but only as a planned change**: data saved with `Crypt` (the WhatsApp API keys)
+  must be re-entered afterwards, because a new key cannot read it. Never run `key:generate`
+  to "fix" a 500 error. Rotate the DB and mail passwords too if they were ever in a committed `.env`.
 - **Consider making the repo private.** A public repo with a self-hosted runner can let
   workflows from forked pull requests run on your server. This workflow only triggers on
   `push` (not `pull_request`) and is environment-gated, which limits it — but private is
@@ -162,4 +167,23 @@ server exists.)
 | `DEPLOY_PATH is not set` | Add `DEPLOY_PATH` to the environment (step 4). |
 | `... is not a git checkout` | The deploy path isn't a clone. Redo step 1. |
 | `.env is missing` | Create it on the server (step 2). |
+| Every page 500, `/up` works, log says **`Unsupported cipher or incorrect key length`** | The `APP_KEY` the site uses is broken (hand-edited `.env`, a `[200~` paste, or a cache built from a bad file). Run `sudo -u societynew1 php artisan env:check`: it shows which file is broken (never the key itself). Only the cache broken → `sudo -u societynew1 php artisan env:check --repair`. A file broken → put the **original** key back in `.env`, then `--repair`. Do **not** run `key:generate`. |
 | Health check fails | Open `SITE_URL` in a browser; check `storage/logs/laravel.log`. The site is auto-brought back up (`php artisan up`) regardless. |
+
+---
+
+## APP_KEY safety net (cron, optional but recommended)
+
+`.env` / `.env.secrets` are edited by hand on the server, between deploys, so the deploy checks alone
+cannot catch every broken key. One line in the **site user's** crontab (not root's) checks the key every
+5 minutes and rebuilds the config cache when only the cache is broken:
+
+```
+crontab -u societynew1 -e
+*/5 * * * * cd /home/societynew1/htdocs/societynew.in/easylogics-laravel && php artisan env:check --repair >> storage/logs/env-check.log 2>&1
+```
+
+When a *file* is broken it cannot repair it (it never invents a key); it writes the error to
+`storage/logs/laravel.log` and `env-check.log`. Run every `php artisan ...` on the server as the site user
+(`sudo -u societynew1 php artisan ...`), never as root, so no root-owned files end up in `storage/`.
+

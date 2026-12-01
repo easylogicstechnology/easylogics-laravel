@@ -10,6 +10,7 @@ set -euo pipefail
 DEPLOY_PATH="${1:?deploy path required}"
 BRANCH="${2:?branch required}"
 RUN_MIGRATIONS="${RUN_MIGRATIONS:-0}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 cd "$DEPLOY_PATH"
 
@@ -24,6 +25,10 @@ if [ ! -f .env ]; then
 	echo "ERROR: .env is missing in $DEPLOY_PATH (gitignored by design). Create it from .env.example."
 	exit 1
 fi
+
+# A missing / broken APP_KEY makes every page 500 ("Unsupported cipher or incorrect key length") once the config
+# is cached. Check it BEFORE anything changes, so a bad .env stops the deploy and the site keeps running.
+php "$SCRIPT_DIR/check-env-key.php" "$DEPLOY_PATH"
 
 # Snapshot edits made directly on the server before the hard reset throws them away.
 CHANGED_FILES="$(git diff HEAD --ignore-cr-at-eol --name-only)"
@@ -62,5 +67,13 @@ php artisan optimize:clear
 php artisan config:cache
 php artisan route:cache
 php artisan view:cache
+
+# The key the site really uses now (cached config). If it is broken, remove the cache (the site then reads .env
+# directly) and fail the deploy, so it shows up red in GitHub Actions instead of as a 500 for the users.
+if ! php artisan env:check; then
+	php artisan config:clear || true
+	echo "ERROR: the cached config has no valid APP_KEY - config cache removed. Check .env / .env.secrets."
+	exit 1
+fi
 
 echo "Deployed $(git rev-parse --short HEAD) ($BRANCH) to $DEPLOY_PATH"

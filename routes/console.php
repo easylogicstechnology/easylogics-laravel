@@ -129,3 +129,99 @@ Artisan::command('mail:setup {email=akhileshchoudhary843@gmail.com} {--admin=adm
     $this->info('Done. Try Forgot password on the website now.');
     return 0;
 })->purpose('Set up Gmail for Forgot password codes (writes .env.secrets, sends a test mail)');
+
+/*
+ * Is the APP_KEY good? (A broken key = every website page 500 "Unsupported cipher or incorrect key length".)
+ *     php artisan env:check            report .env, .env.secrets and the key the site really uses (cached config)
+ *     php artisan env:check --files    only the two files (deploy.sh, before it rebuilds the cache)
+ *     php artisan env:check --repair   if the site's key is broken but the files are fine: rebuild the config cache
+ * Run it as the site user:  sudo -u societynew1 php artisan env:check
+ * Never prints a key, only its length and a fingerprint. Never makes a new key: a new APP_KEY would make the
+ * saved encrypted settings (WhatsApp API keys) unreadable - the ORIGINAL key must be put back instead.
+ * Exit code 0 = OK, 1 = broken.
+ */
+Artisan::command('env:check {--files : check only .env and .env.secrets} {--repair : rebuild the config cache when only the cache is broken}', function () {
+    $cipher = (string) (config('app.cipher') ?: 'AES-256-CBC');
+    $show = function (string $label, array $s) {
+        $line = sprintf('%-22s %s  length=%d  fingerprint=%s', $label, $s['ok'] ? 'OK    ' : 'BROKEN', $s['length'], $s['fingerprint']);
+        $s['ok'] ? $this->info($line) : $this->error($line . '  - ' . $s['reason']);
+    };
+
+    // 1. the files (an invalid APP_KEY in .env.secrets is skipped by EnvGuard, so .env's is used then)
+    $secrets = \App\Support\EnvGuard::fileKey(base_path('.env.secrets'));
+    $env = \App\Support\EnvGuard::fileKey(base_path('.env'));
+    $effective = null;
+    foreach (['.env.secrets' => $secrets, '.env' => $env] as $name => $f) {
+        if (!$f['exists']) {
+            $this->line(sprintf('%-22s (no file)', $name));
+            continue;
+        }
+        if ($f['paste_marks']) {
+            $this->warn("{$name}: contains terminal paste marks ([200~) - they are ignored, but please remove them.");
+        }
+        if ($f['count'] > 1) {
+            $this->warn("{$name}: APP_KEY is written {$f['count']} times - the first one is used. Keep only one line.");
+        }
+        if ($f['count'] === 0) {
+            $this->line(sprintf('%-22s (no APP_KEY line)', $name));
+            continue;
+        }
+        $s = \App\Support\EnvGuard::keyStatus($f['value'], $cipher);
+        $show($name, $s);
+        if ($effective === null && ($s['ok'] || $name === '.env')) {
+            $effective = $s;
+        }
+    }
+    if ($effective === null || !$effective['ok']) {
+        $this->error('No valid APP_KEY in .env / .env.secrets. Put the ORIGINAL key back in .env (one line: APP_KEY=base64:...).');
+        $this->error('Do NOT run key:generate - a new key makes the saved encrypted settings unreadable.');
+        \Illuminate\Support\Facades\Log::error('env:check: no valid APP_KEY in .env / .env.secrets');
+
+        return 1;
+    }
+    if ($this->option('files')) {
+        return 0;
+    }
+
+    // 2. the key the website really uses (from bootstrap/cache/config.php when the config is cached)
+    $cachedFile = app()->getCachedConfigPath();
+    $cached = is_file($cachedFile);
+    $running = \App\Support\EnvGuard::keyStatus((string) config('app.key'), $cipher);
+    $show($cached ? 'site (cached config)' : 'site (no cache)', $running);
+
+    if ($running['ok']) {
+        if ($running['fingerprint'] !== $effective['fingerprint']) {
+            $this->warn('The site uses a different key than the files. If the key in .env was changed on purpose, run: php artisan config:cache');
+        }
+        $this->info('OK - the website key is fine.');
+
+        return 0;
+    }
+
+    if (!$this->option('repair')) {
+        $this->error('The website key is broken but the files are fine. Fix: php artisan env:check --repair  (or: php artisan config:cache)');
+
+        return 1;
+    }
+
+    // 3. repair: rebuild the cache in a fresh process, so it reads the files again
+    $php = escapeshellarg(PHP_BINARY);
+    $artisan = escapeshellarg(base_path('artisan'));
+    exec("$php $artisan config:clear 2>&1", $o1, $c1);
+    exec("$php $artisan config:cache 2>&1", $o2, $c2);
+    $fresh = is_file($cachedFile) ? (require $cachedFile) : null;
+    $after = \App\Support\EnvGuard::keyStatus(is_array($fresh) ? (string) ($fresh['app']['key'] ?? '') : '', $cipher);
+    if ($c2 !== 0 || !$after['ok']) {
+        // a broken cache is worse than none: without it the site reads .env directly
+        exec("$php $artisan config:clear 2>&1");
+        $this->error('Rebuilding the config cache did not give a good key - cache removed, the site now reads .env directly.');
+        \Illuminate\Support\Facades\Log::error('env:check --repair: config:cache did not give a valid key; config cache cleared');
+
+        return 1;
+    }
+    $show('site (rebuilt cache)', $after);
+    $this->info('Repaired - the config cache was rebuilt from .env / .env.secrets.');
+    \Illuminate\Support\Facades\Log::warning('env:check --repair: the cached APP_KEY was broken; config cache rebuilt (fingerprint ' . $after['fingerprint'] . ')');
+
+    return 0;
+})->purpose('Check the APP_KEY in .env, .env.secrets and the cached config (--repair rebuilds a broken cache)');
