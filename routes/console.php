@@ -129,3 +129,52 @@ Artisan::command('mail:setup {email=akhileshchoudhary843@gmail.com} {--admin=adm
     $this->info('Done. Try Forgot password on the website now.');
     return 0;
 })->purpose('Set up Gmail for Forgot password codes (writes .env.secrets, sends a test mail)');
+
+/*
+ * Settle online (TrustPe) payments that are still open:
+ *  - "pending" (member went to TrustPe but we have no final answer, e.g. they closed the browser): ask TrustPe's
+ *    status API by order id. A verified success becomes "success"; a verified "not paid" becomes "failed" only
+ *    after PaymentController::FINAL_AFTER_MINUTES (the member may still be paying).
+ *  - "created" for a day (the pay page was never opened, so no money can have been taken): "expired".
+ * Never writes the accounting tables. Runs every 10 minutes from the scheduler (needs the site user's cron line
+ * `* * * * * cd <site> && php artisan schedule:run`), or by hand:  php artisan payments:reconcile
+ */
+Artisan::command('payments:reconcile {--days=3 : only payments from the last N days}', function () {
+    if (!\Illuminate\Support\Facades\Schema::hasTable('app_payments')) {
+        $this->line('No app_payments table - nothing to do.');
+
+        return 0;
+    }
+    if (!\App\Services\Payments\TrustPeGateway::ready()) {
+        $this->line('TrustPe is switched off - nothing to do.');
+
+        return 0;
+    }
+
+    $expired = \App\Models\AppPayment::where('status', 'created')->where('created_at', '<', now()->subDay())
+        ->update(['status' => 'expired', 'note' => 'Pay page never opened', 'updated_at' => now()]);
+
+    $open = \App\Models\AppPayment::where('status', 'pending')
+        ->where('created_at', '>=', now()->subDays(max(1, (int) $this->option('days'))))
+        ->where(fn ($q) => $q->whereNull('checked_at')->orWhere('checked_at', '<', now()->subMinutes(5)))
+        ->orderBy('id')->limit(200)->get();
+
+    $count = ['success' => 0, 'failed' => 0, 'pending' => 0];
+    $ctl = app(\App\Http\Controllers\Api\V1\PaymentController::class);
+    foreach ($open as $p) {
+        $new = $ctl->reconcile($p);
+        $count[$new] = ($count[$new] ?? 0) + 1;
+        $this->line(sprintf('%s  Rs.%s  -> %s', $p->order_id, number_format((float) $p->amount, 2), $new));
+    }
+
+    $summary = sprintf('checked %d: %d success, %d failed, %d still pending; %d expired (never opened)',
+        $open->count(), $count['success'], $count['failed'], $count['pending'], $expired);
+    $this->info($summary);
+    if ($open->count() || $expired) {
+        \Illuminate\Support\Facades\Log::info('payments:reconcile ' . $summary);
+    }
+
+    return 0;
+})->purpose('Settle open TrustPe payments with the status API (pending -> success / failed, old unopened -> expired)');
+
+\Illuminate\Support\Facades\Schedule::command('payments:reconcile')->everyTenMinutes()->withoutOverlapping();
