@@ -41,6 +41,9 @@ Route::get('/', function () {
     };
 });
 Route::post('/submit-enquiry', [HomeController::class, 'submitEnquiry'])->name('enquiry.submit');
+// ELT Society Android app download (public). The APK is uploaded to storage/app/downloads/ELT-Society.apk on the server.
+Route::get('/download-app', [\App\Http\Controllers\AppDownloadController::class, 'page'])->name('app.download');
+Route::get('/download-app/apk', [\App\Http\Controllers\AppDownloadController::class, 'apk'])->name('app.download.apk');
 
 // Public static content pages (CakePHP: about_us / termandcondition / privacy_policy).
 Route::view('/about', 'pages.about')->name('about');
