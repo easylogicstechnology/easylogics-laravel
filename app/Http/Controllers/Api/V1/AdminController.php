@@ -58,22 +58,48 @@ class AdminController extends Controller
         ]);
     }
 
-    /** GET /api/v1/admin/visitors?date=2026-11-29 */
+    /** GET /api/v1/admin/visitors?date=2026-11-29&page=1 - 30 per page. */
     public function visitors(Request $r)
     {
         $sid = $this->sid($r);
         [$from, $to] = GateFormat::dayRange($r->query('date'));
-        $list = GateVisitor::where('society_id', $sid)
-            ->where(fn ($w) => $w->whereBetween('created_at', [$from, $to])->orWhereBetween('in_at', [$from, $to]))
-            ->orderByDesc('id')->limit(300)->get();
+        $per = 30;
+        $page = max(1, (int) $r->query('page', 1));
+        $q = GateVisitor::where('society_id', $sid)
+            ->where(fn ($w) => $w->whereBetween('created_at', [$from, $to])->orWhereBetween('in_at', [$from, $to]));
+        $total = (clone $q)->count();
+        $list = $q->orderByDesc('id')->skip(($page - 1) * $per)->take($per)->get();
 
-        return response()->json(['date' => $from->copy()->setTimezone(GateFormat::TZ)->toDateString(), 'data' => GateFormat::visitors($list)]);
+        return response()->json(['date' => $from->copy()->setTimezone(GateFormat::TZ)->toDateString(), 'data' => GateFormat::visitors($list),
+            'page' => $page, 'per_page' => $per, 'total' => $total, 'has_more' => $page * $per < $total]);
     }
 
     /** GET /api/v1/admin/visitors/{id}/photo - this society's visitor photo. */
     public function visitorPhoto(Request $r, int $id)
     {
-        return VisitorPhoto::response(GateVisitor::where('society_id', $this->sid($r))->where('id', $id)->first());
+        return VisitorPhoto::response(GateVisitor::where('society_id', $this->sid($r))->where('id', $id)->first(),
+            $r->query('size') === 'thumb', 'admin', $this->sid($r), $r->ip());
+    }
+
+    /** GET /api/v1/admin/photo-settings - retention days + app photo size for this society. */
+    public function photoSettings(Request $r)
+    {
+        $s = VisitorPhoto::settings($this->sid($r));
+
+        return response()->json(['approved_days' => $s['approved_days'], 'rejected_days' => $s['rejected_days'], 'target_kb' => $s['target_kb']]);
+    }
+
+    /** POST /api/v1/admin/photo-settings {approved_days 1-365, rejected_days 1-365, target_kb 60-500} */
+    public function savePhotoSettings(Request $r)
+    {
+        if (!\Illuminate\Support\Facades\Schema::hasTable('gate_photo_settings')) {
+            return response()->json(['message' => 'Visitor photos are not set up on the server yet.'], 503);
+        }
+        $d = $r->validate(['approved_days' => 'required|integer|min:1|max:365', 'rejected_days' => 'required|integer|min:1|max:365', 'target_kb' => 'required|integer|min:60|max:500']);
+        \Illuminate\Support\Facades\DB::table('gate_photo_settings')->updateOrInsert(['society_id' => $this->sid($r)],
+            ['approved_days' => $d['approved_days'], 'rejected_days' => $d['rejected_days'], 'max_kb' => $d['target_kb'], 'updated_at' => now()]);
+
+        return $this->photoSettings($r);
     }
 
     /** POST /api/v1/admin/visitors/{id}/photo/delete - the society admin removes a visitor photo. */
@@ -83,8 +109,9 @@ class AdminController extends Controller
         if (!$v) {
             return response()->json(['message' => 'Visitor not found.'], 404);
         }
-        if (VisitorPhoto::enabled()) {
-            VisitorPhoto::delete($v);
+        $p = VisitorPhoto::enabled() ? \App\Models\GateVisitorPhoto::where('visitor_id', $v->id)->where('status', 'active')->first() : null;
+        if ($p) {
+            VisitorPhoto::delete($p, 'admin');
         }
 
         return response()->json(GateFormat::visitors([$v->fresh()])[0]);

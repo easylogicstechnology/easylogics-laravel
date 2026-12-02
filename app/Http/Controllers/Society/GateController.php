@@ -170,7 +170,8 @@ class GateController extends Controller
     /** GET /society/member-app/gate-register/{id}/photo - a visitor's live photo, this society only. */
     public function visitorPhoto(int $id)
     {
-        return VisitorPhoto::response(GateVisitor::where('society_id', $this->sid())->where('id', $id)->first());
+        return VisitorPhoto::response(GateVisitor::where('society_id', $this->sid())->where('id', $id)->first(),
+            request()->query('size') === 'thumb', 'website', $this->sid(), request()->ip());
     }
 
     /** POST /society/member-app/gate-register/{id}/photo/delete */
@@ -180,8 +181,9 @@ class GateController extends Controller
         if (!$v) {
             abort(404);
         }
-        if (VisitorPhoto::enabled()) {
-            VisitorPhoto::delete($v);
+        $p = VisitorPhoto::enabled() ? \App\Models\GateVisitorPhoto::where('visitor_id', $v->id)->where('status', 'active')->first() : null;
+        if ($p) {
+            VisitorPhoto::delete($p, 'admin');
         }
 
         return back()->with('success', 'Photo of ' . $v->visitor_name . ' deleted.');

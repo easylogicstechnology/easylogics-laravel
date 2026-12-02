@@ -12,17 +12,24 @@ use Illuminate\Http\Request;
 /** Member side of the gate: see this flat's visitors and allow / deny the ones waiting at the gate. */
 class VisitorController extends Controller
 {
-    /** GET /api/v1/visitors - this flat's visitors (waiting first, then the last 30 days). */
+    /** GET /api/v1/visitors?page=1 - this flat's visitors (waiting first, then the last 30 days), 20 per page. */
     public function index(Request $request)
     {
         $m = $request->attributes->get('appMember');
-        $list = GateVisitor::where('society_id', $m->society_id)->where('member_id', $m->id)
-            ->where(fn ($w) => $w->whereIn('status', ['waiting', 'allowed', 'inside'])->orWhere('created_at', '>=', now()->subDays(30)))
-            ->orderByRaw("FIELD(status, 'waiting', 'allowed', 'inside', 'out', 'denied', 'cancelled')")->orderByDesc('id')->limit(100)->get();
+        $per = 20;
+        $page = max(1, (int) $request->query('page', 1));
+        $q = GateVisitor::where('society_id', $m->society_id)->where('member_id', $m->id)
+            ->where(fn ($w) => $w->whereIn('status', ['waiting', 'allowed', 'inside'])->orWhere('created_at', '>=', now()->subDays(30)));
+        $list = (clone $q)->orderByRaw("CASE status WHEN 'waiting' THEN 0 WHEN 'allowed' THEN 1 WHEN 'inside' THEN 2 WHEN 'out' THEN 3 WHEN 'denied' THEN 4 ELSE 5 END")
+            ->orderByDesc('id')->skip(($page - 1) * $per)->take($per + 1)->get();
+        $more = $list->count() > $per;
 
         return response()->json([
-            'data' => GateFormat::visitors($list),
-            'waiting' => $list->where('status', 'waiting')->count(),
+            'data' => GateFormat::visitors($list->take($per)),
+            'waiting' => (clone $q)->where('status', 'waiting')->count(),
+            'page' => $page,
+            'per_page' => $per,
+            'has_more' => $more,
         ]);
     }
 
@@ -59,7 +66,8 @@ class VisitorController extends Controller
     {
         $m = $request->attributes->get('appMember');
 
-        return VisitorPhoto::response(GateVisitor::where('society_id', $m->society_id)->where('member_id', $m->id)->where('id', $id)->first());
+        return VisitorPhoto::response(GateVisitor::where('society_id', $m->society_id)->where('member_id', $m->id)->where('id', $id)->first(),
+            $request->query('size') === 'thumb', 'member', (int) $m->id, $request->ip());
     }
 
     /** GET /api/v1/my-staff - daily help registered for this flat (attendance is marked by the guard). */

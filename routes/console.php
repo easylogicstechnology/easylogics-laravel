@@ -274,3 +274,25 @@ Artisan::command('payments:reconcile {--days=3 : only payments from the last N d
 })->purpose('Settle open TrustPe payments with the status API (pending -> success / failed, old unopened -> expired)');
 
 \Illuminate\Support\Facades\Schedule::command('payments:reconcile')->everyTenMinutes()->withoutOverlapping();
+
+/*
+ * Visitor photo retention (society-wise, gate_photo_settings; defaults 30 days approved / 7 days rejected).
+ * Deletes the photo FILES that are older than the limit and marks the row "deleted" - the visitor entry,
+ * its approval and IN/OUT history are kept. Photos of visitors still waiting for approval are never deleted.
+ * Runs daily from the scheduler, or by hand:   php artisan visitors:photos-cleanup --dry-run
+ */
+Artisan::command('visitors:photos-cleanup {--dry-run : only count, delete nothing} {--society= : only this society id}', function () {
+    if (!\App\Services\Gate\VisitorPhoto::enabled()) {
+        $this->line('Visitor photos are not set up (migration 2026_12_02_000001 not run) - nothing to do.');
+        return 0;
+    }
+    $dry = (bool) $this->option('dry-run');
+    $done = \App\Services\Gate\VisitorPhoto::cleanup($dry, $this->option('society') ? (int) $this->option('society') : null);
+    $this->info(($dry ? '[dry run] would delete' : 'Deleted') . " {$done['approved']} approved and {$done['rejected']} rejected visitor photo(s).");
+    if (!$dry && ($done['approved'] + $done['rejected']) > 0) {
+        \Illuminate\Support\Facades\Log::info('visitors:photos-cleanup', $done);
+    }
+    return 0;
+})->purpose('Delete visitor photos older than the society retention (approved 30 days / rejected 7 days by default)');
+
+\Illuminate\Support\Facades\Schedule::command('visitors:photos-cleanup')->dailyAt('02:30')->timezone('Asia/Kolkata')->withoutOverlapping();

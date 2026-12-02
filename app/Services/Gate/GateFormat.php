@@ -55,9 +55,11 @@ class GateFormat
         return $out;
     }
 
-    public static function visitor(GateVisitor $v, array $flats): array
+    /** @param array<int, object> $photos visitor id => gate_visitor_photos row (see VisitorPhoto::forVisitors) */
+    public static function visitor(GateVisitor $v, array $flats, array $photos = []): array
     {
         $f = $flats[(int) $v->member_id] ?? ['flat' => '', 'member_name' => ''];
+        $p = $photos[(int) $v->id] ?? null;
 
         return [
             'id' => $v->id,
@@ -78,8 +80,11 @@ class GateFormat
             'decided_at' => self::time($v->decided_at),
             'in_at' => self::time($v->in_at),
             'out_at' => self::time($v->out_at),
-            'has_photo' => !empty($v->photo_path),
-            'photo_at' => self::time($v->photo_at ?? null),
+            // photo reference only (never the picture): the app fetches it from the login-checked photo API
+            'has_photo' => $p !== null && $p->status === 'active',
+            'has_thumb' => $p !== null && $p->status === 'active' && !empty($p->thumb_path),
+            'photo_status' => $p?->status,                 // active | deleted (removed by retention / admin) | null
+            'photo_at' => $p ? self::time(Carbon::parse($p->updated_at ?? $p->created_at)) : null,
         ];
     }
 
@@ -88,8 +93,9 @@ class GateFormat
     {
         $list = collect($list);
         $flats = self::flats($list->pluck('member_id')->all());
+        $photos = VisitorPhoto::forVisitors($list->pluck('id')->all());
 
-        return $list->map(fn (GateVisitor $v) => self::visitor($v, $flats))->values()->all();
+        return $list->map(fn (GateVisitor $v) => self::visitor($v, $flats, $photos))->values()->all();
     }
 
     public static function staff(GateStaff $s, ?GateAttendance $today, array $flats): array

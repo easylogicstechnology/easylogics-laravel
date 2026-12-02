@@ -171,10 +171,18 @@ class GuardController extends Controller
         return response()->json(GateFormat::visitors([$v->fresh()])[0]);
     }
 
-    /** GET /api/v1/guard/visitors/{id}/photo - the picture (this society's visitors only). */
+    /** GET /api/v1/guard/visitors/{id}/photo[?size=thumb] - the picture (this society's visitors only). */
     public function photo(Request $r, int $id)
     {
-        return VisitorPhoto::response($this->findVisitor($r, $id));
+        return VisitorPhoto::response($this->findVisitor($r, $id), $r->query('size') === 'thumb', 'guard', $this->guard($r)->id, $r->ip());
+    }
+
+    /** GET /api/v1/guard/photo-config - how much the app should compress the photo (society-wise). */
+    public function photoConfig(Request $r)
+    {
+        $s = VisitorPhoto::settings($this->sid($r));
+
+        return response()->json(['enabled' => VisitorPhoto::enabled(), 'target_kb' => $s['target_kb'], 'max_side' => min(1280, $s['max_side'])]);
     }
 
     /** GET /api/v1/guard/visitor-lookup?mobile=98... - a returning visitor: name / purpose of the last visit to THIS society. */

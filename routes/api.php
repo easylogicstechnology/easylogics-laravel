@@ -68,6 +68,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/visitors', [V1\GuardController::class, 'visitors']);
         Route::post('/visitors', [V1\GuardController::class, 'storeVisitor'])->middleware(AppThrottle::class . ':40,1');
         Route::get('/visitor-lookup', [V1\GuardController::class, 'visitorLookup']);
+        Route::get('/photo-config', [V1\GuardController::class, 'photoConfig']);
         Route::post('/visitors/{id}/photo', [V1\GuardController::class, 'uploadPhoto'])->whereNumber('id')->middleware(AppThrottle::class . ':30,1');
         Route::get('/visitors/{id}/photo', [V1\GuardController::class, 'photo'])->whereNumber('id');
         Route::post('/visitors/{id}/allow-by-call', [V1\GuardController::class, 'allowByCall'])->whereNumber('id');
@@ -89,6 +90,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/visitors', [V1\AdminController::class, 'visitors']);
         Route::get('/visitors/{id}/photo', [V1\AdminController::class, 'visitorPhoto'])->whereNumber('id');
         Route::post('/visitors/{id}/photo/delete', [V1\AdminController::class, 'deleteVisitorPhoto'])->whereNumber('id');
+        Route::get('/photo-settings', [V1\AdminController::class, 'photoSettings']);
+        Route::post('/photo-settings', [V1\AdminController::class, 'savePhotoSettings']);
         Route::get('/attendance', [V1\AdminController::class, 'attendance']);
         Route::get('/guards', [V1\AdminController::class, 'guards']);
         Route::get('/complaints', [V1\AdminController::class, 'complaints']);

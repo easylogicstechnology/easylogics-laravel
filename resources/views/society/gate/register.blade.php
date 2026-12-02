@@ -41,13 +41,15 @@
                     @if ($photosOn ?? false)
                     <td>
                         @if ($v['has_photo'])
-                            <img class="gr-photo" loading="lazy" src="{{ route('society.memberApp.register.photo', $v['id']) }}" alt="Photo of {{ $v['visitor_name'] }}"
+                            <img class="gr-photo" loading="lazy" src="{{ route('society.memberApp.register.photo', ['id' => $v['id'], 'size' => 'thumb']) }}" data-full="{{ route('society.memberApp.register.photo', $v['id']) }}" alt="Photo of {{ $v['visitor_name'] }}"
                                  data-cap="{{ $v['visitor_name'] }} · Flat {{ $v['flat'] }}{{ $v['mobile'] ? ' · ' . $v['mobile'] : '' }}" onclick="grOpen(this)">
                             <form method="post" action="{{ route('society.memberApp.register.photo.delete', $v['id']) }}" style="margin-top:4px;"
                                   onsubmit="return confirm('Delete the photo of {{ addslashes($v['visitor_name']) }}? This cannot be undone.');">
                                 @csrf
                                 <button class="btn btn-xs btn-link" style="color:#c9302c;padding:0;">Delete photo</button>
                             </form>
+                        @elseif (($v['photo_status'] ?? null) === 'deleted')
+                            <div class="gr-nophoto">Photo removed</div>
                         @else
                             <div class="gr-nophoto">No photo</div>
                         @endif
@@ -90,7 +92,7 @@
 </div>
 <script>
     function grOpen(el) {
-        document.getElementById('gr-img').src = el.src;
+        document.getElementById('gr-img').src = el.dataset.full || el.src;
         document.getElementById('gr-cap').textContent = el.dataset.cap || '';
         document.getElementById('gr-modal').style.display = 'flex';
     }
