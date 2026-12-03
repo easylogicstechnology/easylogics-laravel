@@ -50,6 +50,8 @@ Route::prefix('v1')->group(function () {
         Route::post('/visitors/{id}/allow', [V1\VisitorController::class, 'allow'])->whereNumber('id');
         Route::post('/visitors/{id}/deny', [V1\VisitorController::class, 'deny'])->whereNumber('id');
         Route::get('/visitors/{id}/photo', [V1\VisitorController::class, 'photo'])->whereNumber('id');
+        Route::get('/visitors/history', [V1\VisitorController::class, 'history']);
+        Route::get('/visitors/{id}', [V1\VisitorController::class, 'show'])->whereNumber('id');
         Route::get('/my-staff', [V1\VisitorController::class, 'myStaff']);
         Route::get('/society', [V1\SocietyInfoController::class, 'show']);
         Route::get('/payments/config', [V1\PaymentController::class, 'config']);
@@ -69,6 +71,10 @@ Route::prefix('v1')->group(function () {
         Route::post('/visitors', [V1\GuardController::class, 'storeVisitor'])->middleware(AppThrottle::class . ':40,1');
         Route::get('/visitor-lookup', [V1\GuardController::class, 'visitorLookup']);
         Route::get('/photo-config', [V1\GuardController::class, 'photoConfig']);
+        Route::get('/visitors/history', [V1\GuardController::class, 'history']);
+        Route::get('/visitors/pending', [V1\GuardController::class, 'pending']);
+        Route::get('/parking', [V1\GuardController::class, 'parking']);
+        Route::get('/gate-settings', [V1\GuardController::class, 'gateSettings']);
         Route::post('/visitors/{id}/photo', [V1\GuardController::class, 'uploadPhoto'])->whereNumber('id')->middleware(AppThrottle::class . ':30,1');
         Route::get('/visitors/{id}/photo', [V1\GuardController::class, 'photo'])->whereNumber('id');
         Route::post('/visitors/{id}/allow-by-call', [V1\GuardController::class, 'allowByCall'])->whereNumber('id');
@@ -92,6 +98,16 @@ Route::prefix('v1')->group(function () {
         Route::post('/visitors/{id}/photo/delete', [V1\AdminController::class, 'deleteVisitorPhoto'])->whereNumber('id');
         Route::get('/photo-settings', [V1\AdminController::class, 'photoSettings']);
         Route::post('/photo-settings', [V1\AdminController::class, 'savePhotoSettings']);
+        Route::get('/visitors/history', [V1\AdminController::class, 'visitorHistory']);
+        Route::get('/parking', [V1\AdminController::class, 'parking']);
+        Route::post('/parking/slots', [V1\AdminController::class, 'addParkingSlots']);
+        Route::post('/parking/slots/{id}/block', [V1\AdminController::class, 'blockParkingSlot'])->whereNumber('id');
+        Route::post('/parking/slots/{id}/unblock', [V1\AdminController::class, 'unblockParkingSlot'])->whereNumber('id');
+        Route::get('/parking/history', [V1\AdminController::class, 'parkingHistory']);
+        Route::get('/gate-settings', [V1\AdminController::class, 'gateSettings']);
+        Route::post('/gate-settings', [V1\AdminController::class, 'saveGateSettings']);
+        Route::get('/gates', [V1\AdminController::class, 'gates']);
+        Route::post('/gates', [V1\AdminController::class, 'addGate']);
         Route::get('/attendance', [V1\AdminController::class, 'attendance']);
         Route::get('/guards', [V1\AdminController::class, 'guards']);
         Route::get('/complaints', [V1\AdminController::class, 'complaints']);

@@ -56,10 +56,11 @@ class GateFormat
     }
 
     /** @param array<int, object> $photos visitor id => gate_visitor_photos row (see VisitorPhoto::forVisitors) */
-    public static function visitor(GateVisitor $v, array $flats, array $photos = []): array
+    public static function visitor(GateVisitor $v, array $flats, array $photos = [], array $names = []): array
     {
         $f = $flats[(int) $v->member_id] ?? ['flat' => '', 'member_name' => ''];
         $p = $photos[(int) $v->id] ?? null;
+        $gName = fn ($id) => $id ? ($names['guards'][(int) $id] ?? null) : null;
 
         return [
             'id' => $v->id,
@@ -85,6 +86,20 @@ class GateFormat
             'has_thumb' => $p !== null && $p->status === 'active' && !empty($p->thumb_path),
             'photo_status' => $p?->status,                 // active | deleted (removed by retention / admin) | null
             'photo_at' => $p ? self::time(Carbon::parse($p->updated_at ?? $p->created_at)) : null,
+            // visit / approval / parking (visitor management)
+            'visit_no' => $v->visit_no ?? null,
+            'company' => $v->company ?? null,
+            'gate_id' => isset($v->gate_id) ? (int) $v->gate_id : null,
+            'gate_name' => isset($v->gate_id) ? ($names['gates'][(int) $v->gate_id] ?? null) : null,
+            'guard_name' => $gName($v->created_by_guard_id),
+            'in_guard_name' => $gName($v->in_guard_id),
+            'out_guard_name' => $gName($v->out_guard_id),
+            'decided_via' => $v->decided_via ?? null,
+            'approval_due_at' => self::time($v->approval_due_at ?? null),
+            'reminders' => (int) ($v->reminders ?? 0),
+            'parking_type' => $v->parking_type ?: 'none',
+            'parking_status' => $v->parking_status ?? null,
+            'parking_slot' => isset($v->parking_slot_id) && $v->parking_slot_id ? ($names['slots'][(int) $v->parking_slot_id] ?? null) : null,
         ];
     }
 
@@ -94,8 +109,24 @@ class GateFormat
         $list = collect($list);
         $flats = self::flats($list->pluck('member_id')->all());
         $photos = VisitorPhoto::forVisitors($list->pluck('id')->all());
+        $names = self::names($list);
 
-        return $list->map(fn (GateVisitor $v) => self::visitor($v, $flats, $photos))->values()->all();
+        return $list->map(fn (GateVisitor $v) => self::visitor($v, $flats, $photos, $names))->values()->all();
+    }
+
+    /** Guard names, gate names and parking slot codes for a list of visitors - three small queries, no N+1. */
+    private static function names($list): array
+    {
+        $gIds = $list->flatMap(fn ($v) => [$v->created_by_guard_id, $v->in_guard_id, $v->out_guard_id])->filter()->unique()->values()->all();
+        $out = ['guards' => $gIds ? DB::table('society_guards')->whereIn('id', $gIds)->pluck('name', 'id')->all() : [], 'gates' => [], 'slots' => []];
+        if (GateVisitor::hasVms()) {
+            $gates = $list->pluck('gate_id')->filter()->unique()->values()->all();
+            $slots = $list->pluck('parking_slot_id')->filter()->unique()->values()->all();
+            $out['gates'] = $gates ? DB::table('society_gates')->whereIn('id', $gates)->pluck('name', 'id')->all() : [];
+            $out['slots'] = $slots ? DB::table('parking_slots')->whereIn('id', $slots)->pluck('code', 'id')->all() : [];
+        }
+
+        return $out;
     }
 
     public static function staff(GateStaff $s, ?GateAttendance $today, array $flats): array

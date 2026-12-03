@@ -9,6 +9,9 @@ use App\Models\GateVisitor;
 use App\Models\Member;
 use App\Models\SocietyGuard;
 use App\Services\Gate\GateFormat;
+use App\Services\Gate\GateSettings;
+use App\Services\Gate\Parking;
+use App\Services\Gate\VisitorHistory;
 use App\Services\Gate\VisitorPhoto;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -112,7 +115,18 @@ class GuardController extends Controller
             'people' => ['nullable', 'integer', 'min:1', 'max:50'],
             'allowed_by_call' => ['nullable', 'boolean'],
             'note' => ['nullable', 'string', 'max:255'],
+            'company' => ['nullable', 'string', 'max:40'],
+            'parking_type' => ['nullable', Rule::in(GateVisitor::PARKING_TYPES)],
+            'parking_slot_id' => ['nullable', 'integer'],
         ]);
+        $parking = $data['parking_type'] ?? 'none';
+        if ($parking !== 'none' && trim((string) ($data['vehicle_no'] ?? '')) === '') {
+            return response()->json(['message' => 'Please enter the vehicle number for parking.', 'errors' => ['vehicle_no' => ['Vehicle number is needed for parking.']]], 422);
+        }
+        $settings = GateSettings::for($sid);
+        if (($data['allowed_by_call'] ?? false) && !$settings['allow_guard_call']) {
+            return response()->json(['message' => 'Approval by phone call is switched off by the society admin. Please send it to the owner and wait.'], 403);
+        }
         $flatOk = Member::where('id', $data['member_id'])->where('society_id', $sid)->where('status', 1)->exists();
         if (!$flatOk) {
             return response()->json(['message' => 'Please choose a flat of this society.'], 422);
@@ -137,6 +151,22 @@ class GuardController extends Controller
             'created_by_guard_id' => $this->guard($r)->id,
         ]);
         $extra = [];
+        if (GateVisitor::hasVms()) {
+            $v->forceFill([
+                'visit_no' => 'V' . now(GateFormat::TZ)->format('ymd') . '-' . str_pad((string) $v->id, 6, '0', STR_PAD_LEFT),
+                'gate_id' => $this->guard($r)->gate_id ?? null,
+                'company' => isset($data['company']) && trim($data['company']) !== '' ? trim($data['company']) : null,
+                'parking_type' => $parking,
+                'approval_due_at' => $byCall ? null : now()->addMinutes($settings['approval_timeout_min']),
+                'decided_via' => $byCall ? 'guard_call' : null,
+            ])->save();
+            if ($parking !== 'none' && Parking::enabled()) {
+                $slot = Parking::reserve($v, $parking, isset($data['parking_slot_id']) ? (int) $data['parking_slot_id'] : null, $this->guard($r)->id);
+                if (!$slot) {
+                    $extra['parking_message'] = isset($data['parking_slot_id']) ? 'That parking slot was just taken. NO PARKING reserved - choose another slot.' : 'NO PARKING AVAILABLE';
+                }
+            }
+        }
         if ($photo) {
             try {
                 VisitorPhoto::store($photo, $v, $this->guard($r)->id);
@@ -237,11 +267,19 @@ class GuardController extends Controller
     /** POST /api/v1/guard/visitors/{id}/allow-by-call - the member agreed on a phone call. */
     public function allowByCall(Request $r, int $id)
     {
+        if (!GateSettings::for($this->sid($r))['allow_guard_call']) {
+            return response()->json(['message' => 'Approval by phone call is switched off by the society admin. Please wait for the owner.'], 403);
+        }
         $v = $this->findVisitor($r, $id);
         if (!$v || $v->status !== 'waiting') {
             return response()->json(['message' => 'This visitor is no longer waiting.'], 409);
         }
-        $v->update(['status' => 'allowed', 'approved_by' => 'guard', 'decided_at' => now()]);
+        $n = GateVisitor::where('id', $v->id)->where('status', 'waiting')
+            ->update(['status' => 'allowed', 'approved_by' => 'guard', 'decided_at' => now()] + (GateVisitor::hasVms() ? ['decided_via' => 'guard_call'] : []));
+        if ($n !== 1) {
+            return response()->json(['message' => 'The owner already answered.'] + GateFormat::visitors([$v->fresh()])[0], 409);
+        }
+        $v = $v->fresh();
 
         return response()->json(GateFormat::visitors([$v])[0]);
     }
@@ -254,6 +292,7 @@ class GuardController extends Controller
             return response()->json(['message' => $v && $v->status === 'waiting' ? 'The member has not allowed this visitor yet.' : 'This visitor cannot be let in now.'], 409);
         }
         $v->update(['status' => 'inside', 'in_at' => now(), 'in_guard_id' => $this->guard($r)->id]);
+        Parking::occupy($v);
 
         return response()->json(GateFormat::visitors([$v])[0]);
     }
@@ -266,6 +305,7 @@ class GuardController extends Controller
             return response()->json(['message' => 'This visitor is not inside.'], 409);
         }
         $v->update(['status' => 'out', 'out_at' => now(), 'out_guard_id' => $this->guard($r)->id]);
+        Parking::release($v, 'out', $this->guard($r)->id);   // slot free again automatically
 
         return response()->json(GateFormat::visitors([$v])[0]);
     }
@@ -278,8 +318,41 @@ class GuardController extends Controller
             return response()->json(['message' => 'This visitor cannot be cancelled now.'], 409);
         }
         $v->update(['status' => 'cancelled']);
+        Parking::release($v, 'cancelled', $this->guard($r)->id);
 
         return response()->json(GateFormat::visitors([$v])[0]);
+    }
+
+    /** GET /api/v1/guard/visitors/history?tab=all|in|out|inside|pending&q=&from=&to=&flat_id=&category=&gate_id=&page= */
+    public function history(Request $r)
+    {
+        return response()->json(VisitorHistory::response($r, $this->sid($r)));
+    }
+
+    /** GET /api/v1/guard/visitors/pending - waiting for the owner, with the answer deadline. */
+    public function pending(Request $r)
+    {
+        $list = GateVisitor::where('society_id', $this->sid($r))->where('status', 'waiting')->forGateToday()->orderBy('id')->limit(100)->get();
+
+        return response()->json(['data' => GateFormat::visitors($list), 'server_time' => GateFormat::time(now())]);
+    }
+
+    /** GET /api/v1/guard/parking?type=two_wheeler - free / used counts and free slots. */
+    public function parking(Request $r)
+    {
+        $sid = $this->sid($r);
+        $type = in_array($r->query('type'), Parking::TYPES, true) ? $r->query('type') : null;
+
+        return response()->json(['summary' => Parking::summary($sid), 'free' => $type ? Parking::freeSlots($sid, $type) : []]);
+    }
+
+    /** GET /api/v1/guard/gate-settings - what the guard screen may offer (e.g. approval by phone call). */
+    public function gateSettings(Request $r)
+    {
+        $s = GateSettings::for($this->sid($r));
+
+        return response()->json(['allow_guard_call' => $s['allow_guard_call'], 'approval_timeout_min' => $s['approval_timeout_min'],
+            'parking_enabled' => Parking::enabled() && array_sum(array_column(Parking::summary($this->sid($r)), 'total')) > 0]);
     }
 
     /** GET /api/v1/guard/staff - daily help and society staff with today's in / out. */

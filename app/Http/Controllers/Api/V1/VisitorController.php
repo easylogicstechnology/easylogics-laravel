@@ -6,6 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\GateStaff;
 use App\Models\GateVisitor;
 use App\Services\Gate\GateFormat;
+use App\Services\Gate\GateSettings;
+use App\Services\Gate\Parking;
+use App\Services\Gate\VisitorHistory;
 use App\Services\Gate\VisitorPhoto;
 use Illuminate\Http\Request;
 
@@ -41,12 +44,24 @@ class VisitorController extends Controller
             return response()->json(['message' => 'Visitor not found'], 404);
         }
         if ($v->status !== 'waiting') {
-            return response()->json(['message' => 'This visitor was already handled at the gate.'], 409);
-        }
-        $v->update(['status' => $status, 'approved_by' => $status === 'allowed' ? 'member' : null,
-            'decided_by_user_id' => $request->user()->id, 'decided_at' => now()]);
+            $msg = $v->status === 'expired' ? 'This request expired - the visitor was not let in. Ask the guard to send it again.' : 'This visitor was already handled at the gate.';
 
-        return response()->json(GateFormat::visitors([$v])[0]);
+            return response()->json(['message' => $msg] + GateFormat::visitors([$v])[0], 409);
+        }
+        // first answer wins (another family member, a double tap or a late answer gets 409 - no duplicate)
+        $n = GateVisitor::where('id', $v->id)->where('status', 'waiting')->update(['status' => $status, 'approved_by' => $status === 'allowed' ? 'member' : null,
+            'decided_by_user_id' => $request->user()->id, 'decided_at' => now()] + (GateVisitor::hasVms() ? ['decided_via' => 'app'] : []));
+        if ($n !== 1) {
+            return response()->json(['message' => 'This visitor was already handled.'] + GateFormat::visitors([$v->fresh()])[0], 409);
+        }
+        $v = $v->fresh();
+        if ($status === 'denied') {
+            Parking::release($v, 'denied');
+        } elseif ($request->has('parking_allowed') && !$request->boolean('parking_allowed')) {
+            Parking::release($v, 'refused', null, 'refused');   // visitor allowed, parking refused by the owner
+        }
+
+        return response()->json(GateFormat::visitors([$v->fresh()])[0]);
     }
 
     /** POST /api/v1/visitors/{id}/allow */
@@ -59,6 +74,26 @@ class VisitorController extends Controller
     public function deny(Request $request, int $id)
     {
         return $this->decide($request, $id, 'denied');
+    }
+
+    /** GET /api/v1/visitors/history?tab=all|in|out&q=&from=&to=&category=&page= - this flat only. */
+    public function history(Request $request)
+    {
+        $m = $request->attributes->get('appMember');
+
+        return response()->json(VisitorHistory::response($request, (int) $m->society_id, (int) $m->id));
+    }
+
+    /** GET /api/v1/visitors/{id} - one visitor of this flat (approval screen). */
+    public function show(Request $request, int $id)
+    {
+        $m = $request->attributes->get('appMember');
+        $v = GateVisitor::where('society_id', $m->society_id)->where('member_id', $m->id)->where('id', $id)->first();
+        if (!$v) {
+            return response()->json(['message' => 'Visitor not found'], 404);
+        }
+
+        return response()->json(GateFormat::visitors([$v])[0] + ['parking_needs_owner' => GateSettings::for((int) $m->society_id)['parking_needs_owner']]);
     }
 
     /** GET /api/v1/visitors/{id}/photo - photo of a visitor to THIS flat only. */

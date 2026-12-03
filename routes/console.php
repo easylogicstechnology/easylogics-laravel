@@ -296,3 +296,45 @@ Artisan::command('visitors:photos-cleanup {--dry-run : only count, delete nothin
 })->purpose('Delete visitor photos older than the society retention (approved 30 days / rejected 7 days by default)');
 
 \Illuminate\Support\Facades\Schedule::command('visitors:photos-cleanup')->dailyAt('02:30')->timezone('Asia/Kolkata')->withoutOverlapping();
+
+/*
+ * Owner approval deadline (society-wise gate_settings; default reminder every 2 min, timeout 10 min).
+ * - no answer after the reminder interval -> reminder counted (push reminder in phase 2)
+ * - no answer by approval_due_at          -> status "expired": no entry, parking reservation released
+ * The first state change wins (UPDATE ... WHERE status = 'waiting'), so it never overrides an owner's answer.
+ */
+Artisan::command('visitors:approval-timeout', function () {
+    if (!\App\Models\GateVisitor::hasVms()) {
+        return 0;
+    }
+    $expired = 0;
+    $reminded = 0;
+    \App\Models\GateVisitor::where('status', 'waiting')->whereNotNull('approval_due_at')->where('approval_due_at', '<=', now())
+        ->orderBy('id')->chunkById(200, function ($rows) use (&$expired) {
+            foreach ($rows as $v) {
+                $n = \App\Models\GateVisitor::where('id', $v->id)->where('status', 'waiting')
+                    ->update(['status' => 'expired', 'decided_via' => 'timeout', 'decided_at' => now()]);
+                if ($n === 1) {
+                    \App\Services\Gate\Parking::release($v->fresh(), 'expired');
+                    $expired++;
+                }
+            }
+        });
+    $settings = [];
+    \App\Models\GateVisitor::where('status', 'waiting')->whereNotNull('approval_due_at')->where('approval_due_at', '>', now())
+        ->orderBy('id')->chunkById(200, function ($rows) use (&$reminded, &$settings) {
+            foreach ($rows as $v) {
+                $s = $settings[$v->society_id] ??= \App\Services\Gate\GateSettings::for((int) $v->society_id);
+                $last = $v->reminder_at ?? $v->created_at;
+                if ($last && $last->lte(now()->subMinutes($s['reminder_min']))) {
+                    $v->forceFill(['reminder_at' => now(), 'reminders' => (int) $v->reminders + 1])->save();
+                    $reminded++;   // phase 2: push the reminder to the owner's phone here
+                }
+            }
+        });
+    $this->info("Expired $expired, reminded $reminded visitor approval(s).");
+
+    return 0;
+})->purpose('Visitor approvals: send reminders and expire requests the owner did not answer in time');
+
+\Illuminate\Support\Facades\Schedule::command('visitors:approval-timeout')->everyMinute()->withoutOverlapping();
