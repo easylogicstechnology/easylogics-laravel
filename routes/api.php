@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1;
 use App\Http\Middleware\AppThrottle;
 use App\Http\Middleware\AuthenticateAppMember;
 use App\Http\Middleware\AuthenticateAppRole;
+use App\Http\Middleware\CheckAppRights;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -11,6 +12,7 @@ use Illuminate\Support\Facades\Route;
 | the app sends "Authorization: Bearer <token>". One login for three roles (member, admin, guard);
 | each role's routes check the token's kind. Accounting tables are only read; the writes are app tokens,
 | notices / complaints and the gate tables (visitors, staff attendance, guard duty).
+| CheckAppRights (after the login check) applies the Super Admin / reseller ELT APP rights to every route.
 */
 Route::prefix('v1')->group(function () {
     Route::post('/auth/login', [V1\AuthController::class, 'login'])->middleware(AppThrottle::class . ':10,1');
@@ -28,7 +30,8 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/email/verify', [V1\EmailLoginController::class, 'verify'])->middleware(AppThrottle::class . ':10,1');
 
     // ---- society member (X-Member-Id picks the flat)
-    Route::middleware([AuthenticateAppMember::class, AppThrottle::class . ':120,1'])->group(function () {
+    Route::middleware([AuthenticateAppMember::class, CheckAppRights::class . ':member', AppThrottle::class . ':120,1'])->group(function () {
+        Route::get('/app-rights', [V1\AppRightsController::class, 'show']);
         Route::get('/me', [V1\MemberController::class, 'me']);
         Route::get('/dashboard', [V1\MemberController::class, 'dashboard']);
 
@@ -71,7 +74,8 @@ Route::prefix('v1')->group(function () {
     });
 
     // ---- security guard
-    Route::prefix('guard')->middleware([AuthenticateAppRole::class . ':guard', AppThrottle::class . ':180,1'])->group(function () {
+    Route::prefix('guard')->middleware([AuthenticateAppRole::class . ':guard', CheckAppRights::class . ':guard', AppThrottle::class . ':180,1'])->group(function () {
+        Route::get('/app-rights', [V1\AppRightsController::class, 'show']);
         Route::get('/dashboard', [V1\GuardController::class, 'dashboard']);
         Route::get('/flats', [V1\GuardController::class, 'flats']);
         Route::get('/visitors', [V1\GuardController::class, 'visitors']);
@@ -101,7 +105,8 @@ Route::prefix('v1')->group(function () {
     });
 
     // ---- society admin (the society's website login)
-    Route::prefix('admin')->middleware([AuthenticateAppRole::class . ':admin', AppThrottle::class . ':120,1'])->group(function () {
+    Route::prefix('admin')->middleware([AuthenticateAppRole::class . ':admin', CheckAppRights::class . ':admin', AppThrottle::class . ':120,1'])->group(function () {
+        Route::get('/app-rights', [V1\AppRightsController::class, 'show']);
         Route::get('/dashboard', [V1\AdminController::class, 'dashboard']);
         Route::get('/visitors', [V1\AdminController::class, 'visitors']);
         Route::get('/visitors/{id}/photo', [V1\AdminController::class, 'visitorPhoto'])->whereNumber('id');

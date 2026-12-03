@@ -42,6 +42,10 @@ class VisitorAlerts
         if (!Fcm::enabled()) {
             return [];
         }
+        // ELT APP rights: no phone alerts when Push Notifications (or the app / this login kind) is OFF for the society
+        if (isset($where['society_id']) && !\App\Support\EltAppRights::canUse((int) $where['society_id'], 'push', $role)) {
+            return [];
+        }
 
         return DB::table('app_push_tokens')->where('role', $role)->where($where)->pluck('token')->all();
     }

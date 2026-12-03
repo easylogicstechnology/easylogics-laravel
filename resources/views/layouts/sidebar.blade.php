@@ -31,6 +31,16 @@
             <a href="{{ route('admin.website.helpVideo') }}" class="{{ request()->routeIs('admin.website.helpVideo') ? 'active' : '' }}">Manage Help Video</a>
         </div>
 
+        {{-- ELT APP: reseller-wise mobile app rights --}}
+        @if (\Illuminate\Support\Facades\Route::has('admin.appRights.resellers'))
+        <div class="menu-label">ELT App</div>
+        <a href="{{ route('admin.appRights.resellers') }}" class="{{ request()->routeIs('admin.appRights.resellers*') ? 'active' : '' }}"><i class="fa fa-users"></i>Manage Resellers</a>
+        <a href="{{ route('admin.appRights.overview') }}" class="{{ request()->routeIs('admin.appRights.overview') ? 'active' : '' }}"><i class="fa fa-mobile"></i>ELT APP Rights Management</a>
+        <a href="{{ route('admin.appRights.societies') }}" class="{{ request()->routeIs('admin.appRights.societies*') ? 'active' : '' }}"><i class="fa fa-building"></i>Society-wise App Permissions</a>
+        <a href="{{ route('admin.appRights.logins') }}" class="{{ request()->routeIs('admin.appRights.logins*') ? 'active' : '' }}"><i class="fa fa-sign-in"></i>App Login Management</a>
+        <a href="{{ route('admin.appRights.activity') }}" class="{{ request()->routeIs('admin.appRights.activity') ? 'active' : '' }}"><i class="fa fa-history"></i>App Activity Logs</a>
+        @endif
+
     @elseif(Auth::user()->role === 'Society')
         <div class="menu-label">Main</div>
         <a href="{{ route('society.dashboard') }}" class="{{ request()->routeIs('society.dashboard') ? 'active' : '' }}"><i class="fa fa-tachometer"></i>Dashboard</a>

@@ -125,6 +125,20 @@ Route::middleware(['auth', EnsureRole::class . ':Admin'])->prefix('admin')->grou
     Route::post('/whatsapp-apis/create-tables', [\App\Http\Controllers\Admin\WhatsAppSenderController::class, 'migrate'])->name('admin.whatsappSenders.migrate');
     Route::post('/whatsapp-apis/{resellerId}', [\App\Http\Controllers\Admin\WhatsAppSenderController::class, 'save'])->whereNumber('resellerId')->name('admin.whatsappSenders.save');
     Route::post('/whatsapp-apis/{resellerId}/clear-secret', [\App\Http\Controllers\Admin\WhatsAppSenderController::class, 'clearSecret'])->whereNumber('resellerId')->name('admin.whatsappSenders.clearSecret');
+
+    // ELT APP: reseller-wise app rights (Super Admin only; EltAppRights re-checks the actor and the reseller maximum on save)
+    Route::get('/resellers', [\App\Http\Controllers\Admin\EltAppRightsController::class, 'index'])->name('admin.appRights.resellers');
+    Route::get('/resellers/{id}/edit', [\App\Http\Controllers\Admin\EltAppRightsController::class, 'edit'])->whereNumber('id')->name('admin.appRights.resellers.edit');
+    Route::post('/resellers/{id}/app-rights', [\App\Http\Controllers\Admin\EltAppRightsController::class, 'saveReseller'])->whereNumber('id')->name('admin.appRights.resellers.save');
+    Route::get('/resellers/{id}/app-rights', fn (int $id) => redirect()->route('admin.appRights.resellers.edit', $id))->whereNumber('id');
+    Route::get('/app-rights', [\App\Http\Controllers\Admin\EltAppRightsController::class, 'overview'])->name('admin.appRights.overview');
+    Route::get('/society-app-permissions', [\App\Http\Controllers\Admin\EltAppRightsController::class, 'societies'])->name('admin.appRights.societies');
+    Route::post('/society-app-permissions/{societyId}', [\App\Http\Controllers\Admin\EltAppRightsController::class, 'saveSociety'])->whereNumber('societyId')->name('admin.appRights.societies.save');
+    Route::get('/society-app-permissions/{societyId}', fn (int $societyId) => redirect()->route('admin.appRights.societies', ['society' => $societyId]))->whereNumber('societyId');
+    Route::get('/app-logins', [\App\Http\Controllers\Admin\EltAppRightsController::class, 'logins'])->name('admin.appRights.logins');
+    Route::post('/app-logins/{id}/revoke', [\App\Http\Controllers\Admin\EltAppRightsController::class, 'revokeLogin'])->whereNumber('id')->name('admin.appRights.logins.revoke');
+    Route::post('/app-logins/society/{societyId}/revoke', [\App\Http\Controllers\Admin\EltAppRightsController::class, 'revokeSociety'])->whereNumber('societyId')->name('admin.appRights.logins.revokeSociety');
+    Route::get('/app-activity-logs', [\App\Http\Controllers\Admin\EltAppRightsController::class, 'activityLogs'])->name('admin.appRights.activity');
     Route::post('/whatsapp-apis/{resellerId}/k3-webhook', [\App\Http\Controllers\Admin\WhatsAppSenderController::class, 'k3Webhook'])->whereNumber('resellerId')->name('admin.whatsappSenders.k3Webhook');
     // a save URL opened by reload / the address bar (GET) shows the list instead of a 405 page
     Route::get('/whatsapp-apis/create-tables', [\App\Http\Controllers\Admin\WhatsAppSenderController::class, 'index']);
