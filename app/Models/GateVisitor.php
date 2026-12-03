@@ -36,7 +36,7 @@ class GateVisitor extends Model
 
     public const PURPOSES = ['Guest', 'Delivery', 'Cab', 'Service', 'Other'];
 
-    public const STATUSES = ['waiting', 'allowed', 'denied', 'inside', 'out', 'cancelled', 'expired'];   // expired = owner did not answer in time
+    public const STATUSES = ['waiting', 'allowed', 'denied', 'inside', 'out', 'cancelled', 'expired', 'left_at_gate'];   // expired = owner did not answer in time
 
     public const PARKING_TYPES = ['none', 'two_wheeler', 'four_wheeler'];
 

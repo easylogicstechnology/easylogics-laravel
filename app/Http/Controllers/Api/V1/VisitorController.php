@@ -8,6 +8,7 @@ use App\Models\GateVisitor;
 use App\Services\Gate\GateFormat;
 use App\Services\Gate\GateSettings;
 use App\Services\Gate\Parking;
+use App\Services\Gate\VisitorAlerts;
 use App\Services\Gate\VisitorHistory;
 use App\Services\Gate\VisitorPhoto;
 use Illuminate\Http\Request;
@@ -50,18 +51,39 @@ class VisitorController extends Controller
         }
         // first answer wins (another family member, a double tap or a late answer gets 409 - no duplicate)
         $n = GateVisitor::where('id', $v->id)->where('status', 'waiting')->update(['status' => $status, 'approved_by' => $status === 'allowed' ? 'member' : null,
-            'decided_by_user_id' => $request->user()->id, 'decided_at' => now()] + (GateVisitor::hasVms() ? ['decided_via' => 'app'] : []));
+            'decided_by_user_id' => $request->user()->id, 'decided_at' => now()] + (GateVisitor::hasVms() ? ['decided_via' => $request->input('via') === 'notification' ? 'notification' : 'app'] : []));
         if ($n !== 1) {
             return response()->json(['message' => 'This visitor was already handled.'] + GateFormat::visitors([$v->fresh()])[0], 409);
         }
         $v = $v->fresh();
-        if ($status === 'denied') {
-            Parking::release($v, 'denied');
+        if ($status === 'denied' || $status === 'left_at_gate') {
+            Parking::release($v, $status);
         } elseif ($request->has('parking_allowed') && !$request->boolean('parking_allowed')) {
             Parking::release($v, 'refused', null, 'refused');   // visitor allowed, parking refused by the owner
         }
 
-        return response()->json(GateFormat::visitors([$v->fresh()])[0]);
+        $v = $v->fresh();
+        VisitorAlerts::guardAnswer($v);   // green / red / parcel on the guard's phone
+        VisitorAlerts::ownerCancel($v);   // stop the ring on the family's other phones
+
+        return response()->json(GateFormat::visitors([$v])[0]);
+    }
+
+    /** POST /api/v1/visitors/{id}/leave-at-gate - delivery: do not let the delivery person in, the guard keeps the parcel. */
+    public function leaveAtGate(Request $request, int $id)
+    {
+        return $this->decide($request, $id, 'left_at_gate');
+    }
+
+    /** GET /api/v1/visitors/incoming - visitors waiting for this flat's answer (the app rings while it is open). */
+    public function incoming(Request $request)
+    {
+        $m = $request->attributes->get('appMember');
+        $list = GateVisitor::where('society_id', $m->society_id)->where('member_id', $m->id)->where('status', 'waiting')
+            ->where('created_at', '>=', now()->subDay())->orderBy('id')->limit(10)->get();
+
+        return response()->json(['data' => GateFormat::visitors($list), 'server_time' => GateFormat::time(now()),
+            'settings' => \Illuminate\Support\Arr::only(GateSettings::for((int) $m->society_id), ['sound', 'ring', 'vibrate', 'insistent', 'parking_needs_owner'])]);
     }
 
     /** POST /api/v1/visitors/{id}/allow */

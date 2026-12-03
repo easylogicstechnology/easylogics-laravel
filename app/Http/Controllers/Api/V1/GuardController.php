@@ -11,6 +11,7 @@ use App\Models\SocietyGuard;
 use App\Services\Gate\GateFormat;
 use App\Services\Gate\GateSettings;
 use App\Services\Gate\Parking;
+use App\Services\Gate\VisitorAlerts;
 use App\Services\Gate\VisitorHistory;
 use App\Services\Gate\VisitorPhoto;
 use Illuminate\Http\Request;
@@ -176,7 +177,10 @@ class GuardController extends Controller
             }
         }
 
-        return response()->json(GateFormat::visitors([$v->fresh()])[0] + $extra, 201);
+        $v = $v->fresh();
+        VisitorAlerts::ownerRing($v);   // ring the flat's phones (photo + Approve / Deny), after this answer is sent
+
+        return response()->json(GateFormat::visitors([$v])[0] + $extra, 201);
     }
 
     /** POST /api/v1/guard/visitors/{id}/photo (multipart "photo") - take / retake the live photo of an active visitor. */
@@ -280,6 +284,7 @@ class GuardController extends Controller
             return response()->json(['message' => 'The owner already answered.'] + GateFormat::visitors([$v->fresh()])[0], 409);
         }
         $v = $v->fresh();
+        VisitorAlerts::ownerCancel($v);   // stop the ring on the owner's phones
 
         return response()->json(GateFormat::visitors([$v])[0]);
     }
@@ -317,8 +322,12 @@ class GuardController extends Controller
         if (!$v || !in_array($v->status, ['waiting', 'allowed'], true)) {
             return response()->json(['message' => 'This visitor cannot be cancelled now.'], 409);
         }
+        $wasWaiting = $v->status === 'waiting';
         $v->update(['status' => 'cancelled']);
         Parking::release($v, 'cancelled', $this->guard($r)->id);
+        if ($wasWaiting) {
+            VisitorAlerts::ownerCancel($v);
+        }
 
         return response()->json(GateFormat::visitors([$v])[0]);
     }

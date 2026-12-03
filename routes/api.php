@@ -23,6 +23,8 @@ Route::prefix('v1')->group(function () {
     Route::get('/pay/trustpe-kit-test', [V1\PaymentController::class, 'kitTest'])->middleware(AppThrottle::class . ':10,1');
     Route::post('/pay/trustpe/return', [V1\PaymentController::class, 'returnUrl'])->name('trustpe.return')->middleware(AppThrottle::class . ':60,1');
 
+    // visitor photo inside the phone notification: signed link, valid only until the owner's answer time is over
+    Route::get('/push-photo/{id}', [V1\PushController::class, 'photo'])->whereNumber('id')->name('push.photo')->middleware(['signed', AppThrottle::class . ':120,1']);
     Route::post('/auth/email/verify', [V1\EmailLoginController::class, 'verify'])->middleware(AppThrottle::class . ':10,1');
 
     // ---- society member (X-Member-Id picks the flat)
@@ -51,6 +53,11 @@ Route::prefix('v1')->group(function () {
         Route::post('/visitors/{id}/deny', [V1\VisitorController::class, 'deny'])->whereNumber('id');
         Route::get('/visitors/{id}/photo', [V1\VisitorController::class, 'photo'])->whereNumber('id');
         Route::get('/visitors/history', [V1\VisitorController::class, 'history']);
+        Route::get('/visitors/incoming', [V1\VisitorController::class, 'incoming']);
+        Route::post('/visitors/{id}/leave-at-gate', [V1\VisitorController::class, 'leaveAtGate'])->whereNumber('id');
+        Route::get('/push/config', [V1\PushController::class, 'config']);
+        Route::post('/push/token', [V1\PushController::class, 'memberToken'])->middleware(AppThrottle::class . ':20,1');
+        Route::post('/push/token/remove', [V1\PushController::class, 'remove'])->middleware(AppThrottle::class . ':20,1');
         Route::get('/visitors/{id}', [V1\VisitorController::class, 'show'])->whereNumber('id');
         Route::get('/my-staff', [V1\VisitorController::class, 'myStaff']);
         Route::get('/society', [V1\SocietyInfoController::class, 'show']);
@@ -73,6 +80,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/photo-config', [V1\GuardController::class, 'photoConfig']);
         Route::get('/visitors/history', [V1\GuardController::class, 'history']);
         Route::get('/visitors/pending', [V1\GuardController::class, 'pending']);
+        Route::get('/push/config', [V1\PushController::class, 'config']);
+        Route::post('/push/token', [V1\PushController::class, 'guardToken'])->middleware(AppThrottle::class . ':20,1');
+        Route::post('/push/token/remove', [V1\PushController::class, 'remove'])->middleware(AppThrottle::class . ':20,1');
         Route::get('/parking', [V1\GuardController::class, 'parking']);
         Route::get('/gate-settings', [V1\GuardController::class, 'gateSettings']);
         Route::post('/visitors/{id}/photo', [V1\GuardController::class, 'uploadPhoto'])->whereNumber('id')->middleware(AppThrottle::class . ':30,1');

@@ -316,6 +316,8 @@ Artisan::command('visitors:approval-timeout', function () {
                     ->update(['status' => 'expired', 'decided_via' => 'timeout', 'decided_at' => now()]);
                 if ($n === 1) {
                     \App\Services\Gate\Parking::release($v->fresh(), 'expired');
+                    \App\Services\Gate\VisitorAlerts::guardAnswer($v);   // red "no answer" on the guard's phone
+                    \App\Services\Gate\VisitorAlerts::ownerCancel($v);   // stop the ring
                     $expired++;
                 }
             }
@@ -328,7 +330,8 @@ Artisan::command('visitors:approval-timeout', function () {
                 $last = $v->reminder_at ?? $v->created_at;
                 if ($last && $last->lte(now()->subMinutes($s['reminder_min']))) {
                     $v->forceFill(['reminder_at' => now(), 'reminders' => (int) $v->reminders + 1])->save();
-                    $reminded++;   // phase 2: push the reminder to the owner's phone here
+                    \App\Services\Gate\VisitorAlerts::ownerRing($v, true);   // ring again
+                    $reminded++;
                 }
             }
         });
