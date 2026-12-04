@@ -65,7 +65,7 @@ class PaymentController extends Controller
         $data = $request->validate(['amount' => ['required', 'numeric', 'min:1', 'max:' . config('trustpe.max_amount')]]);
         $amount = round((float) $data['amount'], 2);
 
-        $order = 'ORD' . date('ymdHis') . random_int(1000, 9999);
+        $order = self::newOrderId();
         $p = AppPayment::create([
             'society_id' => (int) $m->society_id, 'member_id' => (int) $m->id, 'user_id' => (int) $request->user()->id,
             'gateway' => 'trustpe', 'order_id' => $order, 'amount' => $amount, 'status' => 'created',
@@ -135,10 +135,47 @@ class PaymentController extends Controller
             'mobileNo' => $mobile !== '' ? $mobile : '9999999999',
             'customerName' => $this->plainName((string) ($member->member_name ?? 'Member')),
             'respUrl' => route('trustpe.return'),
-        ]);
+        ] + self::billingAddress((int) $p->society_id));
         $p->update(['status' => 'pending']);
 
         return response()->view('member-app.pay-redirect', ['form' => $form, 'amount' => (float) $p->amount]);
+    }
+
+    /**
+     * TrustPe order id: "ORD" + 13 digits = 16 characters, like TrustPe's kit example "ORD1245789631542".
+     * TrustPe answers "400 BAD REQUEST" to a longer id (the old 19-character ids, checked on 04-12-2026).
+     * ymd + second of the day + 2 random digits: 100 orders a second, unique by the check below.
+     */
+    public static function newOrderId(): string
+    {
+        for ($i = 0; $i < 30; $i++) {
+            $id = 'ORD' . date('ymd') . str_pad((string) (time() % 86400), 5, '0', STR_PAD_LEFT) . str_pad((string) random_int(0, 99), 2, '0', STR_PAD_LEFT);
+            if (!AppPayment::where('order_id', $id)->exists()) {
+                return $id;
+            }
+        }
+        throw new \RuntimeException('Could not make a free order id - please try again.');
+    }
+
+    /**
+     * address / city / state / pincode for TrustPe: it refuses the request when any is empty ("Invalid Address",
+     * "Invalid City"). Society address (plain letters / digits, as TrustPe wants) + a 6-digit pincode found in it;
+     * city, state and the fallback pincode come from config/trustpe.php (TRUSTPE_CITY / _STATE / _PINCODE).
+     */
+    public static function billingAddress(int $societyId): array
+    {
+        $s = DB::table('societies')->where('id', $societyId)->first();
+        $raw = trim((string) ($s->address ?? ''));
+        $plain = fn (string $v) => trim(preg_replace('/\s+/', ' ', preg_replace('/[^A-Za-z0-9 ]/', ' ', $v)));
+        $address = mb_substr($plain($raw) ?: $plain((string) ($s->society_name ?? '')) ?: 'Society Office', 0, 60);
+        $pin = preg_match('/(?<!\d)([1-9]\d{5})(?!\d)/', $raw, $m) ? $m[1] : (string) config('trustpe.pincode', '400001');
+
+        return [
+            'address' => $address,
+            'city' => $plain((string) config('trustpe.city', 'Mumbai')) ?: 'Mumbai',
+            'state' => $plain((string) config('trustpe.state', 'Maharashtra')) ?: 'Maharashtra',
+            'pincode' => $pin,
+        ];
     }
 
     /** "Mr. ATUL S. DHAVALE / MRS. SHITAL" -> "ATUL S DHAVALE" (letters and spaces, first name only, max 40). */
@@ -165,8 +202,9 @@ class PaymentController extends Controller
             return response()->json(['http' => $res->status(), 'body' => mb_substr($res->body(), 0, 800)]);
         }
         $form = (new TrustPeGateway())->paymentForm([
-            'orderId' => 'ORD' . date('ymdHis') . random_int(1000, 9999),
+            'orderId' => self::newOrderId(),
             'amount' => (int) $request->query('paise', 1000),
+            'address' => 'Vasai West', 'city' => 'Vasai', 'state' => 'Maharashtra', 'pincode' => '401202',
             'emailId' => 'test@gmail.com',
             'mobileNo' => '9876543210',
             'customerName' => 'Customer Name',
