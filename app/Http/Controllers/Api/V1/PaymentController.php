@@ -100,7 +100,7 @@ class PaymentController extends Controller
         }
         // still open? ask TrustPe once a minute - by order id, so this also works when the member closed the
         // browser before TrustPe sent them back (then we never got a txnRefId)
-        if ($p->status === 'pending' && TrustPeGateway::ready()
+        if (self::stillOpen($p) && TrustPeGateway::ready()
             && (!$p->checked_at || $p->checked_at->lt(now()->subMinute()))) {
             $this->confirm($p, null);
         }
@@ -243,6 +243,17 @@ class PaymentController extends Controller
     }
 
     /** payments:reconcile - settle one open payment with TrustPe's status API. Returns the new status. */
+    /**
+     * Not settled yet: "pending", or a "failed" that TrustPe only reported as pending at the bank (orders saved
+     * before 05-12-2026 were marked failed on "Pending From Bank") - asked again for 3 days.
+     */
+    public static function stillOpen(AppPayment $p): bool
+    {
+        return $p->status === 'pending'
+            || ($p->status === 'failed' && TrustPeGateway::looksPending($p->response_message)
+                && $p->created_at && $p->created_at->gt(now()->subDays(3)));
+    }
+
     public function reconcile(AppPayment $p): string
     {
         $this->confirm($p, null);
@@ -277,6 +288,10 @@ class PaymentController extends Controller
             } elseif (TrustPeGateway::isSuccess($r) && !$amountOk) {
                 $update += ['status' => 'pending', 'note' => 'Amount / order mismatch - check with TrustPe'];
                 Log::warning('TrustPe: amount/order mismatch for ' . $p->order_id);
+            } elseif (TrustPeGateway::isPending($r)) {
+                // "Pending From Bank": the bank has not decided yet - never "failed"; the app and
+                // payments:reconcile keep asking the status API until it is success or failed
+                $update += ['status' => 'pending', 'note' => 'Bank has not confirmed yet - checked again'];
             } elseif ($fromReturn !== null || ($p->created_at && $p->created_at->lt(now()->subMinutes(self::FINAL_AFTER_MINUTES)))) {
                 $update += ['status' => 'failed'];
             } else {

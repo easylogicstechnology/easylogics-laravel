@@ -14,6 +14,9 @@ return [
     'status_url' => env('TRUSTPE_STATUS_URL', 'https://pgexe.trustpe.in/apis/seamless/txnStatus'),
     // response codes TrustPe uses for a successful payment (confirm with TrustPe; comma separated)
     'success_codes' => array_filter(array_map('trim', explode(',', env('TRUSTPE_SUCCESS_CODES', '000,0000,00,0,200,SUCCESS')))),
+    // response codes that mean "the bank has not decided yet" (kept pending and checked again); a message with
+    // "pending" / "processing" / "in progress" counts too, so this list may stay empty
+    'pending_codes' => array_filter(array_map('trim', explode(',', env('TRUSTPE_PENDING_CODES', '')))),
     // TrustPe's payment page refuses a request without address, city, state and pincode ("Invalid Address" /
     // "Invalid City"). The address and a 6-digit pincode in it are taken from the society; these fill the rest.
     'city' => env('TRUSTPE_CITY', 'Mumbai'),

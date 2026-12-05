@@ -128,6 +128,28 @@ class TrustPeGateway
         return $r;
     }
 
+    /**
+     * TrustPe answered, but the bank has not decided yet ("Pending From Bank", seen on 05-12-2026): not paid and
+     * not failed - keep asking the status API. Codes from TRUSTPE_PENDING_CODES, or a message that says so.
+     */
+    public static function isPending(array $r): bool
+    {
+        if (self::isSuccess($r)) {
+            return false;
+        }
+        $codes = array_map('strtoupper', config('trustpe.pending_codes', []));
+        if ($codes && in_array(strtoupper(trim((string) ($r['responseCode'] ?? ''))), $codes, true)) {
+            return true;
+        }
+
+        return self::looksPending((string) ($r['responseMessage'] ?? '')) || self::looksPending((string) ($r['respErrorMessage'] ?? ''));
+    }
+
+    public static function looksPending(?string $message): bool
+    {
+        return (bool) preg_match('/pending|processing|in[\s-]?progress|awaiting|under\s?process/i', (string) $message);
+    }
+
     public static function isSuccess(array $r): bool
     {
         $codes = array_map('strtoupper', config('trustpe.success_codes', []));

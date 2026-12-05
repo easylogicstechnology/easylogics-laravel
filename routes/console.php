@@ -250,7 +250,10 @@ Artisan::command('payments:reconcile {--days=3 : only payments from the last N d
     $expired = \App\Models\AppPayment::where('status', 'created')->where('created_at', '<', now()->subDay())
         ->update(['status' => 'expired', 'note' => 'Pay page never opened', 'updated_at' => now()]);
 
-    $open = \App\Models\AppPayment::where('status', 'pending')
+    $open = \App\Models\AppPayment::where(fn ($q) => $q->where('status', 'pending')
+            // a "failed" that TrustPe only reported as pending at the bank (saved so before 05-12-2026)
+            ->orWhere(fn ($f) => $f->where('status', 'failed')->where(fn ($m) => $m->where('response_message', 'like', '%pending%')
+                ->orWhere('response_message', 'like', '%processing%')->orWhere('response_message', 'like', '%progress%'))))
         ->where('created_at', '>=', now()->subDays(max(1, (int) $this->option('days'))))
         ->where(fn ($q) => $q->whereNull('checked_at')->orWhere('checked_at', '<', now()->subMinutes(5)))
         ->orderBy('id')->limit(200)->get();
