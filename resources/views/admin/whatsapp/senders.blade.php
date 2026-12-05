@@ -11,7 +11,7 @@
 .wa-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px 14px; margin-top:10px; background:#fafafa; border:1px solid #eee; padding:12px; border-radius:6px; }
 .wa-grid label { font-size:12px; font-weight:600; display:block; margin-bottom:3px; }
 .wa-grid small { color:#777; font-size:11px; }
-.wa-meta-only, .wa-k3-only { display:none; } .wa-grid[data-provider="meta"] .wa-meta-only { display:block; } .wa-grid[data-provider="k3"] .wa-k3-only { display:block; }
+.wa-meta-only, .wa-k3-only { display:none; } .wa-grid[data-provider="meta"] .wa-meta-only { display:block; } .wa-grid[data-provider="k3"] .wa-k3-only { display:block; } .wa-grid[data-provider="k3"] .wa-url-field { display:block; }
 </style>
 
 <div class="page-header">
@@ -162,13 +162,14 @@
                                         <input type="text" name="language_code" class="form-control" value="{{ $s->language_code ?? '' }}" placeholder="en">
                                     </div>
                                     <div class="wa-k3-only" style="grid-column:1/-1;">
-                                        <small style="color:#0369a1;">K3: URL <code>https://partners.pinbot.ai/v2/messages</code>, header <code>apikey</code> + <code>wanumber</code> (upar wala WhatsApp number) apne aap lagenge. API key K3 se lijiye.
+                                        <small style="color:#0369a1;">K3: header <code>apikey</code> + <code>wanumber</code> (upar wala WhatsApp number) apne aap lagenge. API key K3 se lijiye (aage-peeche space / ' apne aap hat jaate hain).
+                                        K3 ne naya URL diya ho (jaise <code>https://partnersv1.pinbot.ai/v3/&lt;id&gt;/messages</code>) to neeche "API URL" mein daaliye.
                                         Template <code>maintainanence_bill</code> ke liye Variables: <code>bill_month_name</code>.</small>
                                     </div>
-                                    <div class="wa-meta-only">
-                                        <label>API URL (send message) *</label>
-                                        <input type="url" name="api_url" class="form-control" value="{{ $s->api_url ?? '' }}" placeholder="https://.../{phone_number_id}/messages">
-                                        <small>Provider ke API docs wala URL. {phone_number_id} likh sakte hain.</small>
+                                    <div class="wa-meta-only wa-url-field">
+                                        <label>API URL (send message) <span class="wa-meta-only" style="display:inline;">*</span></label>
+                                        <input type="url" name="api_url" class="form-control" value="{{ $s->api_url ?? '' }}" placeholder="https://partnersv1.pinbot.ai/v3/&lt;id&gt;/messages">
+                                        <small>Provider ke API docs wala URL. {phone_number_id} likh sakte hain. K3: khali = purana https://partners.pinbot.ai/v2/messages.</small>
                                     </div>
                                     <div class="wa-meta-only">
                                         <label>Phone Number ID</label>

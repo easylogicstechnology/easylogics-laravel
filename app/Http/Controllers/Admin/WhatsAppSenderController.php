@@ -68,6 +68,12 @@ class WhatsAppSenderController extends Controller
             return back()->with('error', 'Reseller not found.');
         }
 
+        // a key / secret / URL pasted with spaces or quote marks around it (e.g. copied out of a curl sample)
+        $request->merge([
+            'api_key' => WhatsAppService::cleanSecret($request->input('api_key')),
+            'webhook_secret' => WhatsAppService::cleanSecret($request->input('webhook_secret')),
+            'api_url' => WhatsAppService::cleanSecret($request->input('api_url')),
+        ]);
         $data = $request->validate([
             'sender_phone' => ['required', 'string', 'max:20'],
             'provider' => ['required', 'in:' . implode(',', array_keys(WhatsAppSenders::PROVIDERS))],
@@ -102,7 +108,7 @@ class WhatsAppSenderController extends Controller
             'sender_phone' => $phone['phone'],
             'provider' => $data['provider'],
             'status' => $data['status'],
-            'api_url' => $data['api_url'] ?? null,
+            'api_url' => ($data['api_url'] ?? '') !== '' ? $data['api_url'] : null,
             'phone_number_id' => $data['phone_number_id'] ?? null,
             'auth_header' => $data['auth_header'] ?? null,
             'template_name' => $data['template_name'] ?? null,

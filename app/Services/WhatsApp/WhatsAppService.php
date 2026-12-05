@@ -226,6 +226,32 @@ class WhatsAppService
     }
 
     /** K3 Digital Media's send-message URL (K3 Partners API v2, Pinbot). */
+    /**
+     * An API key / secret as typed or pasted: spaces, line breaks and quote marks around it removed
+     * (05-12-2026: a key pasted from a curl sample kept its closing ' and K3 refused it with 401).
+     */
+    public static function cleanSecret(?string $value): string
+    {
+        return trim((string) $value, " \t\r\n\0\x0B'\"`");
+    }
+
+    /**
+     * A time stored by this app (PHP time zone = config app.timezone, UTC) shown in India time, 'Y-m-d H:i:s'.
+     * Empty stays empty (null); anything that is not a date is returned as it is.
+     */
+    public static function localTime($value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        try {
+            return \Illuminate\Support\Carbon::parse((string) $value, config('app.timezone', 'UTC'))
+                ->timezone(config('whatsapp.display_timezone', 'Asia/Kolkata'))->format('Y-m-d H:i:s');
+        } catch (\Throwable $e) {
+            return (string) $value;
+        }
+    }
+
     public const K3_URL = 'https://partners.pinbot.ai/v2/messages';
 
     /** k3 and meta both send the Meta Cloud API message body. */

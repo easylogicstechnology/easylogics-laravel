@@ -46,8 +46,8 @@
                         <td style="color:#4b5563;font-weight:600;">{{ $b->pdf_failed_count }}</td>
                         <td><span class="chip chip-{{ $b->status }}">{{ $b->status }}</span></td>
                         <td style="font-size:11px;">{{ $b->stopped_at_bill ?: '—' }}</td>
-                        <td style="font-size:11px;">{{ $b->created_at }}</td>
-                        <td style="font-size:11px;">{{ $b->completed_at ?: '—' }}</td>
+                        <td style="font-size:11px;">{{ \App\Services\WhatsApp\WhatsAppService::localTime($b->created_at) }}</td>
+                        <td style="font-size:11px;">{{ \App\Services\WhatsApp\WhatsAppService::localTime($b->completed_at) ?: '—' }}</td>
                         <td><a href="{{ route('society.whatsappBill', ['batch' => $b->batch_id]) }}" class="btn btn-xs btn-info">View</a></td>
                     </tr>
                     @endforeach

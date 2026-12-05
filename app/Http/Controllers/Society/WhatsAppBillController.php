@@ -181,9 +181,9 @@ class WhatsAppBillController extends Controller
                 'phone' => $l->phone,
                 'amount' => number_format((float) $l->amount, 2),
                 'status' => $l->status,
-                'sent_at' => $l->sent_at,
-                'delivered_at' => $l->delivered_at,
-                'read_at' => $l->read_at,
+                'sent_at' => WhatsAppService::localTime($l->sent_at),
+                'delivered_at' => WhatsAppService::localTime($l->delivered_at),
+                'read_at' => WhatsAppService::localTime($l->read_at),
                 'error' => $l->error_message,
                 'retry_count' => $l->retry_count,
                 'api_message_id' => $l->api_message_id,
@@ -338,8 +338,8 @@ class WhatsAppBillController extends Controller
             'pdf_failed' => (int) $batch->pdf_failed_count,
             'status' => $batch->status,
             'stopped_at' => $batch->stopped_at_bill,
-            'created_at' => $batch->created_at,
-            'completed_at' => $batch->completed_at,
+            'created_at' => WhatsAppService::localTime($batch->created_at),
+            'completed_at' => WhatsAppService::localTime($batch->completed_at),
         ];
     }
 

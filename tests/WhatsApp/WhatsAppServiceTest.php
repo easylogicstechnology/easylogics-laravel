@@ -141,4 +141,23 @@ class WhatsAppServiceTest extends TestCase
         $this->assertTrue(W::signatureOk('{}', 's', null, 's'));
         $this->assertFalse(W::signatureOk('{}', 's', null, 'x'));
     }
+
+    public function test_clean_secret_removes_spaces_and_quotes_around_a_pasted_key(): void
+    {
+        $this->assertSame('03da5fb0-xxxx-42bd', W::cleanSecret("03da5fb0-xxxx-42bd'"));
+        $this->assertSame('03da5fb0-xxxx-42bd', W::cleanSecret("  '03da5fb0-xxxx-42bd'\n"));
+        $this->assertSame('abc', W::cleanSecret('"abc"'));
+        $this->assertSame('a b', W::cleanSecret(' a b '));                  // inside stays as it is
+        $this->assertSame('', W::cleanSecret(null));
+        $this->assertSame('', W::cleanSecret("  ' "));
+    }
+
+    public function test_k3_custom_url_is_used_when_set(): void
+    {
+        $old = new W(['provider' => 'k3', 'api_url' => '']);
+        $this->assertSame(W::K3_URL, $old->endpoint());
+        $new = new W(['provider' => 'k3', 'api_url' => 'https://partnersv1.pinbot.ai/v3/1301726579700381/messages']);
+        $this->assertSame('https://partnersv1.pinbot.ai/v3/1301726579700381/messages', $new->endpoint());
+        $this->assertSame(['apikey', 'KEY'], $new->authHeader('KEY'));
+    }
 }
