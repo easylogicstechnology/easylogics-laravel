@@ -117,6 +117,21 @@
                 <div class="text-muted" style="font-size:12px; margin-top:4px;">Not set (default): nothing changes - the old all-bills "Update" button keeps working as it always has. Yes: old "Update" is hidden; "Current Bill Update" becomes available, only on the current/latest bill - recalculates that bill alone and never touches previous bills. No: no manual bill-update button is available at all.</div>
             </div>
 
+            <div class="form-group" style="grid-column: span 2;">
+                <label>Online Payment Bank (member app Pay Now)</label>
+                @php $onlineBankVal = (string) old('online_payment_bank_id', $params->online_payment_bank_id ?? ''); @endphp
+                <select name="online_payment_bank_id" class="form-control" {{ $hasOnlinePaymentBankColumn ? '' : 'disabled' }}>
+                    <option value="" {{ $onlineBankVal === '' || $onlineBankVal === '0' ? 'selected' : '' }}>-- Not set (online receipts are not posted) --</option>
+                    @foreach($societyBanks as $sb)
+                    <option value="{{ $sb->id }}" {{ $onlineBankVal === (string) $sb->id ? 'selected' : '' }}>{{ $sb->ledgerHead->title ?? 'Bank' }}{{ $sb->account_no ? ' - ' . $sb->account_no : '' }}</option>
+                    @endforeach
+                </select>
+                @if(!$hasOnlinePaymentBankColumn)
+                    <div class="text-danger" style="font-size:12px; margin-top:4px;"><b>Not available yet:</b> this database has not been updated for online receipts, so this choice cannot be saved. Please contact support.</div>
+                @endif
+                <div class="text-muted" style="font-size:12px; margin-top:4px;">When a member pays online from the app (TrustPe) and the bank confirms it, the receipt is posted to this bank automatically and the member's bill is settled. Not set: the payment is kept, and its receipt is posted once a bank is chosen here (payments of the last 30 days).</div>
+            </div>
+
             <div style="grid-column: span 2;">
                 <div class="card" style="margin-bottom:0;">
                     <h3 style="margin-bottom:12px;">Set Settlement Order</h3>

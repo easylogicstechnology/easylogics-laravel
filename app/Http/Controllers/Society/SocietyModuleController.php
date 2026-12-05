@@ -137,6 +137,12 @@ class SocietyModuleController extends Controller
                 }
             }
 
+            // Online Payment Bank (member app online receipts): only one of this society's own banks, or empty
+            if (isset($columns['online_payment_bank_id']) && $request->has('online_payment_bank_id')) {
+                $bankId = (int) $request->input('online_payment_bank_id');
+                $data['online_payment_bank_id'] = ($bankId > 0 && SocietyBank::where('society_id', $societyId)->where('id', $bankId)->exists()) ? $bankId : null;
+            }
+
             if ($hasCurrentBillUpdateColumn) {
                 $curBillUpdate = $request->input('current_bill_update_enabled', '');
                 $data['current_bill_update_enabled'] = ($curBillUpdate === '' || $curBillUpdate === null) ? null : (int) $curBillUpdate;
@@ -217,9 +223,12 @@ class SocietyModuleController extends Controller
             return asset(ltrim($path, '/'));
         };
 
+        $hasOnlinePaymentBankColumn = Schema::hasColumn('society_parameters', 'online_payment_bank_id');
+        $societyBanks = SocietyBank::where('society_id', $societyId)->with('ledgerHead')->orderBy('id')->get();
+
         return view('society.modules.parameters', compact(
             'society', 'params', 'billingFrequencies', 'interestTypes', 'interestMethods', 'tariffTypes',
-            'hasCurrentBillUpdateColumn', 'orderMap', 'imageUrl'
+            'hasCurrentBillUpdateColumn', 'orderMap', 'imageUrl', 'hasOnlinePaymentBankColumn', 'societyBanks'
         ));
     }
 

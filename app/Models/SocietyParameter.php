@@ -37,6 +37,7 @@ class SocietyParameter extends Model
         'gst_limit',
         'op_balance_saved',
         'current_bill_update_enabled',
+        'online_payment_bank_id',
     ];
 
     public function society()

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AppPayment;
 use App\Services\MemberApp\MemberContext;
 use App\Services\MemberApp\MemberStatement;
+use App\Services\Payments\OnlineReceipt;
 use App\Services\Payments\TrustPeGateway;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,7 +20,8 @@ use Illuminate\Support\Facades\URL;
  * 2. the phone opens the link (GET /pay/trustpe/{order}) -> a page that posts the encrypted request to TrustPe
  * 3. TrustPe sends the member back (POST /pay/trustpe/return) -> we check MID + checksum, the order and the amount,
  *    confirm with TrustPe's status API, then save the result. The app reads it with GET /payments/{order}.
- * Accounting tables are not written: the society posts the receipt from the list of successful online payments.
+ * 4. On success the receipt is posted automatically (OnlineReceipt): a member_payments row on the bank chosen in
+ *    Society Parameters -> Online Payment Bank, and the member's bills are settled. payments:reconcile retries it.
  */
 class PaymentController extends Controller
 {
@@ -237,7 +239,7 @@ class PaymentController extends Controller
         return response()->view('member-app.pay-result', [
             'ok' => $ok,
             'title' => $ok ? 'Payment successful' : ($p->status === 'pending' ? 'Payment is being confirmed' : 'Payment failed'),
-            'text' => $ok ? 'Rs. ' . number_format((float) $p->pay_amount, 2) . ' paid. Order ' . $p->order_id . ($p->utr ? ' · UTR ' . $p->utr : '') . '. The society will issue your receipt.'
+            'text' => $ok ? 'Rs. ' . number_format((float) $p->pay_amount, 2) . ' paid. Order ' . $p->order_id . ($p->utr ? ' · UTR ' . $p->utr : '') . '. Your receipt will show in the app under Receipts.'
                 : ($p->status === 'pending' ? 'Please go back to the app; the status will update in a few minutes.' : ($p->response_message ?: 'No money was taken. You can try again from the app.')),
         ]);
     }
@@ -299,6 +301,9 @@ class PaymentController extends Controller
             }
         }
         $p->update($update);
+        if (($update['status'] ?? null) === 'success') {
+            OnlineReceipt::postSafely($p);   // never throws: the payment result above is already saved
+        }
     }
 
     public static function row(AppPayment $p): array

@@ -241,6 +241,22 @@ Artisan::command('payments:reconcile {--days=3 : only payments from the last N d
 
         return 0;
     }
+    // receipts of successful payments not posted yet (e.g. Online Payment Bank was set later) - last 30 days
+    if (\Illuminate\Support\Facades\Schema::hasTable('member_payments')) {
+        $posted = 0;
+        foreach (\App\Models\AppPayment::where('status', 'success')->where('paid_at', '>=', now()->subDays(30))->orderBy('id')->limit(500)->get() as $paid) {
+            $r = \App\Services\Payments\OnlineReceipt::postSafely($paid);
+            if ($r['new']) {
+                $posted++;
+                $this->line(sprintf('%s  Rs.%s  -> receipt %s', $paid->order_id, number_format((float) $paid->pay_amount, 2), $r['receipt_id']));
+            }
+        }
+        if ($posted) {
+            $this->info("posted $posted receipt(s)");
+            \Illuminate\Support\Facades\Log::info("payments:reconcile posted $posted receipt(s)");
+        }
+    }
+
     if (!\App\Services\Payments\TrustPeGateway::ready()) {
         $this->line('TrustPe is switched off - nothing to do.');
 
@@ -274,7 +290,7 @@ Artisan::command('payments:reconcile {--days=3 : only payments from the last N d
     }
 
     return 0;
-})->purpose('Settle open TrustPe payments with the status API (pending -> success / failed, old unopened -> expired)');
+})->purpose('Settle open TrustPe payments with the status API (pending -> success / failed, old unopened -> expired) and post missing receipts');
 
 \Illuminate\Support\Facades\Schedule::command('payments:reconcile')->everyTenMinutes()->withoutOverlapping();
 
