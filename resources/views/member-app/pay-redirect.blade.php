@@ -1,5 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+{{-- TrustPe needs a Referer header ("https://societynew.in/"); the server sends Referrer-Policy: same-origin, which stops the browser sending it --}}
+<meta name="referrer" content="origin">
 <title>Opening TrustPe…</title>
 <style>body{font-family:system-ui,Arial,sans-serif;background:#13294B;color:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;text-align:center}
 .b{padding:24px}.s{width:42px;height:42px;border:4px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:r 1s linear infinite;margin:0 auto 16px}
