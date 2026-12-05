@@ -48,7 +48,7 @@
         .no-sidebar .sidebar { display: none; }
 
         .alert { padding: 12px 16px; border-radius: 4px; margin-bottom: 16px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-        .alert-info { background: #b10058; color: #fff; }
+        .alert-info { background: linear-gradient(135deg,#0A2A8F,#031A52); color: #fff; border-left: 5px solid #F5A300; border-radius: 12px; box-shadow: 0 4px 0 #021548; }
         .alert-error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
         .alert-success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
         .alert-close { cursor: pointer; font-size: 18px; line-height: 1; opacity: 0.8; }
@@ -159,12 +159,12 @@
         .admin-theme .navbar form button { background: #fff; border: 1px solid #ddd; color: #555; }
         .admin-theme .navbar form button:hover { background: #f5f5f5; }
         .admin-theme .sidebar { background: #fff; color: #212121; border-right: 1px solid #eee; }
-        .admin-theme .sidebar .menu-label { color: #dc0030; }
+        .admin-theme .sidebar .menu-label { color: #B85F00; }
         .admin-theme .sidebar .menu-label.menu-toggle { color: #212121; }
         .admin-theme .sidebar a, .admin-theme .sidebar .menu-toggle { color: #212121; }
         .admin-theme .sidebar a i.fa, .admin-theme .sidebar .menu-toggle i.fa { color: #878787; }
         .admin-theme .sidebar a:hover, .admin-theme .sidebar .menu-toggle:hover { background: rgba(33,33,33,0.05); color: #212121; }
-        .admin-theme .sidebar a.active { background: #dc0030; color: #fff; border-left: none; padding-left: 16px; }
+        .admin-theme .sidebar a.active { background: linear-gradient(135deg,#1446C8,#0A2A8F); color: #fff; border-left: none; padding-left: 16px; border-radius: 12px; margin: 2px 10px; box-shadow: 0 4px 0 #021548, 0 10px 18px -8px rgba(10,42,143,.55); }
         .admin-theme .sidebar a.active i.fa { color: #fff; }
 
         /* Admin dashboard stat cards, colored to match the CakePHP dashboard */
@@ -181,15 +181,16 @@
         .stat-card-sub { margin-top: 14px; font-size: 13px; }
         .stat-card-sub strong { font-weight: 700; }
     </style>
+    <link href="{{ asset('css/elt-3d.css') }}?v={{ @filemtime(public_path('css/elt-3d.css')) }}" rel="stylesheet">
 </head>
 @php
     $isSocietyRole = Auth::check() && Auth::user()->role === 'Society';
     $isAdminRole = Auth::check() && Auth::user()->role === 'Admin';
     $showChatWidget = Auth::check() && in_array(Auth::user()->role, ['Society', 'Reseller', 'SubReseller'], true);
 @endphp
-<body class="{{ $isSocietyRole ? 'has-society-topbar' : '' }} {{ $isAdminRole ? 'admin-theme' : '' }}">
+<body class="{{ $isSocietyRole ? 'has-society-topbar' : '' }} {{ $isAdminRole ? 'admin-theme' : '' }} {{ (Auth::check() && !$isAdminRole) ? 'elt-app' : '' }}">
     <nav class="navbar">
-        <h1><img src="{{ asset('images/fvcon.png') }}" alt="" style="height:32px; vertical-align:middle; margin-right:8px;">Easy Logics</h1>
+        <h1 style="margin:0;"><span class="elt-brand"><img src="{{ asset('images/elt-logo.png') }}" alt="ELT"><span>Easy Logics Technology</span></span></h1>
         @auth
         <div class="user-info">
             @if($isSocietyRole)
@@ -1196,5 +1197,22 @@ function sendChatMessage() {
 }
 </script>
 @endif
+<script>
+/* ELT 3D dashboards: numbers count up once on load */
+(function () {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    document.querySelectorAll('[data-e3-count]').forEach(function (el) {
+        var end = parseInt(el.getAttribute('data-e3-count'), 10) || 0, t0 = null;
+        if (end < 2) return;
+        function step(t) {
+            if (!t0) t0 = t;
+            var p = Math.min((t - t0) / 1100, 1);
+            el.textContent = Math.round(end * (1 - Math.pow(1 - p, 3))).toLocaleString('en-US');
+            if (p < 1) requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+    });
+})();
+</script>
 </body>
 </html>

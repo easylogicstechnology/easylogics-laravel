@@ -2462,7 +2462,7 @@ class SocietyModuleController extends Controller
         $members = $query->orderBy('id', 'asc')->get();
 
         if (SocietyTariffOrder::where('society_id', $societyId)->exists()) {
-            $ledgerHeads = SocietyTariffOrder::where('society_id', $societyId)
+            $ledgerHeads = SocietyTariffOrder::where('society_tariff_orders.society_id', $societyId)
                 ->join('society_ledger_heads', 'society_tariff_orders.ledger_head_id', '=', 'society_ledger_heads.id')
                 ->where('society_ledger_heads.status', 1)
                 ->where('society_ledger_heads.society_id', $societyId)
@@ -2521,7 +2521,7 @@ class SocietyModuleController extends Controller
         $wingId = $request->input('wing_id');
 
         if (SocietyTariffOrder::where('society_id', $societyId)->exists()) {
-            $ledgerHeads = SocietyTariffOrder::where('society_id', $societyId)
+            $ledgerHeads = SocietyTariffOrder::where('society_tariff_orders.society_id', $societyId)
                 ->join('society_ledger_heads', 'society_tariff_orders.ledger_head_id', '=', 'society_ledger_heads.id')
                 ->where('society_ledger_heads.status', 1)
                 ->where('society_ledger_heads.society_id', $societyId)
@@ -2544,9 +2544,12 @@ class SocietyModuleController extends Controller
             $ledgerTotals[$lh->id] = 0;
         }
 
+        // One query for every member's tariff (was one query per member - slow "Loading" on big societies)
+        $allTariffs = $members->isEmpty() ? collect() : MemberTariff::where('society_id', $societyId)
+            ->whereIn('member_id', $members->pluck('id'))->get()->groupBy('member_id');
+
         foreach ($members as $member) {
-            $tariffs = MemberTariff::where('society_id', $societyId)
-                ->where('member_id', $member->id)->get()->keyBy('ledger_head_id');
+            $tariffs = ($allTariffs[$member->id] ?? collect())->keyBy('ledger_head_id');
 
             $rowTotal = 0;
             $ledgerData = [];

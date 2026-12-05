@@ -3,102 +3,39 @@
 @section('title', ($society->society_name ?? 'Society') . ' Dashboard - EasyLogics')
 
 @section('content')
-<style>
-    .summary-card { border-radius: 6px; padding: 16px; color: #fff; min-height: 130px; margin-bottom: 16px; }
-    .summary-card .count { font-size: 32px; font-weight: 700; }
-    .summary-card .label-text { font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; opacity: 0.9; }
-    .summary-card .sub-row { display: flex; gap: 16px; margin-top: 8px; }
-    .summary-card .sub-item { text-align: center; flex: 1; }
-    .summary-card .sub-label { font-size: 13px; opacity: 0.85; }
-    .summary-card .sub-value { font-size: 18px; font-weight: 600; }
-    .summary-card .icon { font-size: 40px; opacity: 0.6; }
-    .bg-red { background: #e74c3c; }
-    .bg-yellow { background: #f39c12; }
-    .bg-green { background: #27ae60; }
-    .bg-blue { background: #3498db; }
-    .link-more { color: #0f4fa8; font-size: 13px; text-decoration: none; }
-    .link-more:hover { text-decoration: underline; }
-    .society-heading-ticker { overflow: hidden; white-space: nowrap; max-width: 100%; }
-    .society-heading-ticker .ticker-inner { display: inline-block; font-size: 16px; animation: society-heading-scroll 14s linear infinite; }
-    .society-heading-ticker:hover .ticker-inner { animation-play-state: paused; }
-    @keyframes society-heading-scroll { 0% { transform: translateX(100%); } 100% { transform: translateX(-100%); } }
-</style>
-
-<div class="page-header">
-    <h2 class="society-heading-ticker"><span class="ticker-inner">{{ $society->society_name ?? 'Society' }} Dashboard</span></h2>
+<div class="e3">
+<div>
+    <h2 class="e3-title">{{ $society->society_name ?? 'Society' }}</h2>
+    <div class="e3-sub">Society Dashboard</div>
 </div>
 
 @if(!session('fy.year_id'))
-<div class="alert alert-error">
+<div class="alert alert-error" style="margin:0;">
     No financial year is mapped to this society. Please contact Admin to assign a financial year.
 </div>
 @endif
 
-<div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:16px; margin-bottom:20px;">
-    <div class="summary-card bg-red">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-            <div>
-                <div class="count">{{ number_format($societyFlatsSummary['flatCount']) }}</div>
-                <div class="label-text">Total Flats</div>
-            </div>
-            <div class="icon">&#127970;</div>
-        </div>
-        <div class="sub-row">
-            <div class="sub-item">
-                <div class="sub-label">Commercial</div>
-                <div class="sub-value">{{ $societyFlatsSummary['commercialFlats'] }}</div>
-            </div>
-            <div class="sub-item">
-                <div class="sub-label">Residential</div>
-                <div class="sub-value">{{ $societyFlatsSummary['residentialCount'] }}</div>
-            </div>
-        </div>
+<section class="e3-tiles" aria-label="Summary">
+    <div class="e3-tile t-navy">
+        <div class="e3-top"><div><div class="e3-val" data-e3-count="{{ (int) $societyFlatsSummary['flatCount'] }}">{{ number_format($societyFlatsSummary['flatCount']) }}</div><div class="e3-lbl">Total Flats</div></div><span class="e3-ico" aria-hidden="true"><i class="fa fa-building"></i></span></div>
+        <div class="e3-foot"><div>Commercial<b>{{ $societyFlatsSummary['commercialFlats'] }}</b></div><div>Residential<b>{{ $societyFlatsSummary['residentialCount'] }}</b></div></div>
     </div>
-
-    <div class="summary-card bg-yellow">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-            <div>
-                <div class="count" style="font-size:22px;">{{ number_format($totalCollection ?? 0, 2) }}</div>
-                <div class="label-text">Collection This Year</div>
-            </div>
-            <div class="icon">&#8377;</div>
-        </div>
-        <div class="sub-row">
-            <div class="sub-item">
-                <div class="sub-label">Cash</div>
-                <div class="sub-value" style="font-size:14px;">{{ number_format($societyCollectionSummary['cashPayment'], 2) }}</div>
-            </div>
-            <div class="sub-item">
-                <div class="sub-label">Bank</div>
-                <div class="sub-value" style="font-size:14px;">{{ number_format($societyCollectionSummary['bankPayment'], 2) }}</div>
-            </div>
-        </div>
+    <div class="e3-tile t-orange">
+        <div class="e3-top"><div><div class="e3-val sm">&#8377; {{ number_format($totalCollection ?? 0, 2) }}</div><div class="e3-lbl">Collection This Year</div></div><span class="e3-ico" aria-hidden="true"><i class="fa fa-inr"></i></span></div>
+        <div class="e3-foot"><div>Cash<b>{{ number_format($societyCollectionSummary['cashPayment'], 2) }}</b></div><div>Bank<b>{{ number_format($societyCollectionSummary['bankPayment'], 2) }}</b></div></div>
     </div>
-
-    <div class="summary-card bg-green">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-            <div>
-                <div class="count" style="font-size:22px;">{{ number_format($totalOutstanding ?? 0, 2) }}</div>
-                <div class="label-text">Total Outstanding This Year</div>
-            </div>
-            <div class="icon">&#128196;</div>
-        </div>
+    <div class="e3-tile t-sky">
+        <div class="e3-top"><div><div class="e3-val sm">&#8377; {{ number_format($totalOutstanding ?? 0, 2) }}</div><div class="e3-lbl">Total Outstanding This Year</div></div><span class="e3-ico" aria-hidden="true"><i class="fa fa-file-text-o"></i></span></div>
     </div>
-
-    <div class="summary-card bg-blue">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-            <div>
-                <div class="count" style="font-size:22px;">{{ number_format($totalExpenses ?? 0, 2) }}</div>
-                <div class="label-text">Total Expenses This Year</div>
-            </div>
-            <div class="icon">&#8634;</div>
-        </div>
+    <div class="e3-tile t-deep">
+        <div class="e3-top"><div><div class="e3-val sm">&#8377; {{ number_format($totalExpenses ?? 0, 2) }}</div><div class="e3-lbl">Total Expenses This Year</div></div><span class="e3-ico" aria-hidden="true"><i class="fa fa-refresh"></i></span></div>
     </div>
-</div>
+</section>
 
-<div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:16px; margin-bottom:16px;">
-    <div class="card">
-        <h3>Due From Member</h3>
+<div class="e3-grid">
+    <section class="e3-card">
+        <h3><span class="e3-hi" aria-hidden="true"><i class="fa fa-exclamation-circle"></i></span>Due From Member</h3>
+        <div style="overflow-x:auto;">
         <table>
             <thead>
                 <tr><th>#</th><th>Flat No</th><th>Name</th><th style="text-align:right;">Amount</th></tr>
@@ -112,17 +49,19 @@
                     <td style="text-align:right;">{{ number_format(abs($due->amount_payable), 2) }} {{ $due->amount_payable >= 0 ? 'Dr' : 'Cr' }}</td>
                 </tr>
                 @empty
-                    <tr><td colspan="4" style="color:#999; text-align:center;">No dues found</td></tr>
+                    <tr><td colspan="4" style="color:#4A5B7A; text-align:center;">No dues found</td></tr>
                 @endforelse
                 @if($getDuesFromMemberDetails->count() >= 5)
-                <tr><td colspan="4" style="text-align:center;"><a href="#" class="link-more">Click here to view due from members.</a></td></tr>
+                <tr><td colspan="4" style="text-align:center;"><a href="#" class="e3-more">Click here to view due from members.</a></td></tr>
                 @endif
             </tbody>
         </table>
-    </div>
+        </div>
+    </section>
 
-    <div class="card">
-        <h3>Expenses Summary</h3>
+    <section class="e3-card">
+        <h3><span class="e3-hi" aria-hidden="true"><i class="fa fa-pie-chart"></i></span>Expenses Summary</h3>
+        <div style="overflow-x:auto;">
         <table>
             <thead>
                 <tr><th>#</th><th>Name</th><th style="text-align:right;">Amount</th></tr>
@@ -135,17 +74,19 @@
                     <td style="text-align:right;">{{ number_format(abs($expense->amount), 2) }} {{ $expense->amount >= 0 ? 'Dr' : 'Cr' }}</td>
                 </tr>
                 @empty
-                    <tr><td colspan="3" style="color:#999; text-align:center;">No expenses found</td></tr>
+                    <tr><td colspan="3" style="color:#4A5B7A; text-align:center;">No expenses found</td></tr>
                 @endforelse
                 @if($getSocietyExpensesDetails->count() >= 5)
-                <tr><td colspan="3" style="text-align:center;"><a href="#" class="link-more">Click here to view all payments.</a></td></tr>
+                <tr><td colspan="3" style="text-align:center;"><a href="#" class="e3-more">Click here to view all payments.</a></td></tr>
                 @endif
             </tbody>
         </table>
-    </div>
+        </div>
+    </section>
 
-    <div class="card">
-        <h3>Bill Summary</h3>
+    <section class="e3-card">
+        <h3><span class="e3-hi" aria-hidden="true"><i class="fa fa-file-text-o"></i></span>Bill Summary</h3>
+        <div style="overflow-x:auto;">
         <table>
             <thead>
                 <tr><th>#</th><th>Month</th><th style="text-align:right;">Amount</th><th style="text-align:right;">Collection</th><th style="text-align:right;">Dues</th></tr>
@@ -160,16 +101,18 @@
                     <td style="text-align:right;">{{ number_format($data['dueAmount'], 2) }}</td>
                 </tr>
                 @empty
-                    <tr><td colspan="5" style="color:#999; text-align:center;">No bills found</td></tr>
+                    <tr><td colspan="5" style="color:#4A5B7A; text-align:center;">No bills found</td></tr>
                 @endforelse
             </tbody>
         </table>
-    </div>
+        </div>
+    </section>
 </div>
 
-<div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:16px;">
-    <div class="card">
-        <h3>Latest Receipts</h3>
+<div class="e3-grid">
+    <section class="e3-card">
+        <h3><span class="e3-hi" aria-hidden="true"><i class="fa fa-check-square-o"></i></span>Latest Receipts</h3>
+        <div style="overflow-x:auto;">
         <table>
             <thead>
                 <tr><th>#</th><th>Flat</th><th>Name</th><th>Receipt</th><th style="text-align:right;">Amount</th></tr>
@@ -184,17 +127,19 @@
                     <td style="text-align:right;">{{ number_format(abs($receipt->amount_paid), 2) }} {{ $receipt->amount_paid >= 0 ? 'Dr' : 'Cr' }}</td>
                 </tr>
                 @empty
-                    <tr><td colspan="5" style="color:#999; text-align:center;">No receipts found</td></tr>
+                    <tr><td colspan="5" style="color:#4A5B7A; text-align:center;">No receipts found</td></tr>
                 @endforelse
                 @if($getReceiptDetails->count() >= 5)
-                <tr><td colspan="5" style="text-align:center;"><a href="#" class="link-more">Click here to view all latest receipts.</a></td></tr>
+                <tr><td colspan="5" style="text-align:center;"><a href="#" class="e3-more">Click here to view all latest receipts.</a></td></tr>
                 @endif
             </tbody>
         </table>
-    </div>
+        </div>
+    </section>
 
-    <div class="card">
-        <h3>Latest Payments</h3>
+    <section class="e3-card">
+        <h3><span class="e3-hi" aria-hidden="true"><i class="fa fa-credit-card"></i></span>Latest Payments</h3>
+        <div style="overflow-x:auto;">
         <table>
             <thead>
                 <tr><th>#</th><th>Date</th><th>Vendor</th><th style="text-align:right;">Amount</th></tr>
@@ -208,13 +153,15 @@
                     <td style="text-align:right;">{{ number_format(abs($payment->amount), 2) }} {{ $payment->amount >= 0 ? 'Dr' : 'Cr' }}</td>
                 </tr>
                 @empty
-                    <tr><td colspan="4" style="color:#999; text-align:center;">No payments found</td></tr>
+                    <tr><td colspan="4" style="color:#4A5B7A; text-align:center;">No payments found</td></tr>
                 @endforelse
                 @if($getSocietyLatestPaymentDetails->count() >= 5)
-                <tr><td colspan="4" style="text-align:center;"><a href="#" class="link-more">Click here to view all latest payments.</a></td></tr>
+                <tr><td colspan="4" style="text-align:center;"><a href="#" class="e3-more">Click here to view all latest payments.</a></td></tr>
                 @endif
             </tbody>
         </table>
-    </div>
+        </div>
+    </section>
+</div>
 </div>
 @endsection

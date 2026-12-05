@@ -11,6 +11,7 @@
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
         <link href="{{ asset('css/home.css') }}?v={{ filemtime(public_path('css/home.css')) }}" rel="stylesheet">
+        <link href="{{ asset('css/home-3d.css') }}?v={{ filemtime(public_path('css/home-3d.css')) }}" rel="stylesheet">
     </head>
     <body>
         <!-- Top bar -->
@@ -31,10 +32,11 @@
         <!-- Nav -->
         <header class="nav" id="siteNav">
             <div class="wrap">
-                <a class="nav-logo" href="{{ url('/') }}"><img src="{{ asset('images/easylogistic-7-6.png') }}" alt="Easy Logics Technology"></a>
+                <a class="nav-logo" href="{{ url('/') }}"><img src="{{ asset('images/elt-logo-full.png') }}" alt="ELT - Easy Logics Technology"></a>
                 <nav>
                     <ul class="nav-links" id="navLinks">
                         <li><a href="#features">Features</a></li>
+                        <li><a href="#app">App</a></li>
                         <li><a href="#solutions">Solutions</a></li>
                         <li><a href="#why">Why Us</a></li>
                         <li><a href="#founder">Partners</a></li>
@@ -67,6 +69,20 @@
                         <span><i class="fa fa-check-circle"></i> Secure &amp; reliable</span>
                     </div>
                 </div>
+                <div class="hero-3d" aria-hidden="true">
+                    <div class="h3d-orbit"></div><div class="h3d-orbit o2"></div>
+                    <div class="h3d-stage" id="h3dStage">
+                        <div class="h3d-panel h3d-back"></div>
+                        <div class="h3d-panel h3d-mid"></div>
+                        <div class="h3d-panel h3d-main">
+                            <div class="h3d-head"><span class="h3d-title">Society Dashboard</span><span class="h3d-dots"><i></i><i></i><i></i></span></div>
+                            <div class="h3d-row"><span class="h3d-ic" style="background:var(--blue)"><i class="fa fa-file-text-o"></i></span><div><b>Maintenance bills</b><span>Generated &amp; sent on WhatsApp</span></div><i class="fa fa-check-circle h3d-ok"></i></div>
+                            <div class="h3d-row"><span class="h3d-ic" style="background:var(--green)"><i class="fa fa-inr"></i></span><div><b>Online payment</b><span>Receipt posted automatically</span></div><i class="fa fa-check-circle h3d-ok"></i></div>
+                            <div class="h3d-row"><span class="h3d-ic" style="background:#0f2f57"><i class="fa fa-book"></i></span><div><b>Ledgers &amp; registers</b><span>Always up to date</span></div><i class="fa fa-check-circle h3d-ok"></i></div>
+                            <div class="h3d-bars"><i style="height:45%"></i><i style="height:70%"></i><i style="height:55%"></i><i style="height:85%"></i><i style="height:65%"></i><i style="height:95%"></i></div>
+                        </div>
+                    </div>
+                </div>
                 <div class="hero-badge b1">
                     <i class="fa fa-file-text-o"></i>
                     <div><div class="hb-num">Instant</div><div class="hb-lbl">Maintenance bills</div></div>
@@ -85,6 +101,107 @@
         @php
             $gv = fn ($k) => $glanceStats[$k] ?? 0;
         @endphp
+        <section class="appshow" id="app" aria-labelledby="appTitle">
+            <div class="section-head">
+                <span class="eyebrow">ELT Society App</span>
+                <h2 id="appTitle">One app for members, guards and the committee</h2>
+                <p>Login with a 6-digit code, see bills and receipts, pay online, and run the society gate &mdash; visitors, gate passes and guard attendance &mdash; from the phone.</p>
+            </div>
+            <div class="as-stage" aria-label="App screens (demo)">
+                <figure class="as-phone">
+                    <div class="as-screen">
+                        <div class="as-top"><small>ELT Society</small><b>Member Login</b></div>
+                        <div class="as-body">
+                            <div style="text-align:center;padding:6px 0"><img src="{{ asset('images/elt-logo.png') }}" alt="" style="height:44px;width:auto"></div>
+                            <div class="as-field"><i class="fa fa-mobile"></i>&nbsp; Mobile number or e-mail</div>
+                            <div class="as-btn">Send 6-digit code</div>
+                            <div style="text-align:center;color:#4A5B7A;font-size:10px">Enter the code sent to you</div>
+                            <div class="as-code"><span>4</span><span>8</span><span>2</span><span class="on">&nbsp;</span><span>&nbsp;</span><span>&nbsp;</span></div>
+                            <div class="as-btn orange" style="margin-top:auto">Login</div>
+                        </div>
+                    </div>
+                    <figcaption class="as-cap">Member login<small>6-digit code, no password</small></figcaption>
+                </figure>
+                <figure class="as-phone">
+                    <div class="as-screen">
+                        <div class="as-top" style="padding-bottom:18px">
+                            <div class="as-hello"><span class="as-logo"><img src="{{ asset('images/elt-logo.png') }}" alt=""></span><div><small>Good afternoon,</small><b style="font-size:12.5px">Mr. Member Name</b></div><span class="as-bellb"><i class="fa fa-bell-o"></i></span></div>
+                            <div class="as-soc"><i class="fa fa-home"></i>&nbsp; 01 &middot; Your Co-op Housing Society &nbsp;<i class="fa fa-angle-down"></i></div>
+                        </div>
+                        <div class="as-due">
+                            <div class="l"><span>Total outstanding &middot; Flat 01</span><span class="as-chip">Due 30 Jun</span></div>
+                            <div class="amt"><b>&#8377;3,930</b><span class="as-pay"><i class="fa fa-credit-card"></i> Pay Now</span></div>
+                            <div style="font-size:8.5px;opacity:.9">June maintenance bill &middot; Bill No. 3</div>
+                            <div class="two"><span class="w">View bill</span><span class="o">Bill PDF</span></div>
+                        </div>
+                        <div class="as-body" style="gap:7px;padding-top:10px">
+                            <div class="as-qa">Quick actions</div>
+                            <div class="as-g4">
+                                <div class="as-gi"><i class="fa fa-file-text-o c-navy"></i>Bills</div><div class="as-gi"><i class="fa fa-book c-pink"></i>Ledger</div><div class="as-gi"><i class="fa fa-money c-green"></i>Receipts</div><div class="as-gi"><i class="fa fa-comment-o c-orange"></i>Complaints</div>
+                                <div class="as-gi"><i class="fa fa-bullhorn c-blue"></i>Notices</div><div class="as-gi"><i class="fa fa-file-pdf-o c-slate"></i>Bill PDF</div><div class="as-gi"><i class="fa fa-user-plus c-purple"></i>Visitors</div><div class="as-gi"><i class="fa fa-archive c-brown"></i>Parcels</div>
+                                <div class="as-gi"><i class="fa fa-qrcode c-teal"></i>Gate pass</div><div class="as-gi"><i class="fa fa-product-hunt c-dark"></i>Parking</div><div class="as-gi"><i class="fa fa-credit-card c-green"></i>Pay dues</div><div class="as-gi"><i class="fa fa-cog c-grey"></i>Settings</div>
+                            </div>
+                        </div>
+                        <div class="as-nav"><span class="on"><i class="fa fa-home"></i>Home</span><span><i class="fa fa-file-text-o"></i>Bills</span><span><i class="fa fa-book"></i>Ledger</span><span><i class="fa fa-bell-o"></i>Notices</span><span><i class="fa fa-user-o"></i>Profile</span></div>
+                    </div>
+                    <figcaption class="as-cap">Member home<small>Dues, bills and every service</small></figcaption>
+                </figure>
+                <figure class="as-phone">
+                    <div class="as-screen">
+                        <div class="as-top mag"><small>Secure online payment</small><b>Pay Now</b></div>
+                        <div class="as-body">
+                            <div class="as-card" style="text-align:center"><div style="color:#4A5B7A;font-size:10px">Amount to pay</div><div class="as-amt">&#8377; 3,930.00</div><div style="font-size:10px;color:#4A5B7A">June bill &middot; Flat 01</div></div>
+                            <div class="as-card as-row"><span class="as-dot c-navy"><i class="fa fa-mobile"></i></span><b>UPI</b><span class="as-tag wait">Selected</span></div>
+                            <div class="as-card as-row"><span class="as-dot c-pink"><i class="fa fa-credit-card"></i></span><b>Card / Net banking</b></div>
+                            <div class="as-btn orange">Pay &#8377; 3,930.00</div>
+                            <div class="as-card as-row" style="margin-top:auto"><span class="as-dot" style="background:#12B76A"><i class="fa fa-check"></i></span><div><b>Receipt posted automatically</b><div style="color:#4A5B7A;font-size:10px">Shows in Receipts and the ledger</div></div></div>
+                        </div>
+                    </div>
+                    <figcaption class="as-cap">Pay Now<small>Online payment, auto receipt</small></figcaption>
+                </figure>
+                <figure class="as-phone">
+                    <div class="as-screen">
+                        <div class="as-top deep"><small>Main gate &middot; Guard</small><b>Security</b></div>
+                        <div class="as-body">
+                            <div class="as-grid" style="grid-template-columns:repeat(3,1fr)">
+                                <div class="as-gi"><i class="fa fa-user-plus c-purple"></i>New visitor</div><div class="as-gi"><i class="fa fa-qrcode c-teal"></i>Scan pass</div><div class="as-gi"><i class="fa fa-clock-o c-orange"></i>Attendance</div>
+                            </div>
+                            <div style="font-weight:700;font-size:11px">Today at the gate</div>
+                            <div class="as-card as-row"><span class="as-dot c-brown"><i class="fa fa-truck"></i></span><div><b>Delivery</b><div style="color:#4A5B7A;font-size:10px">Flat B-204 &middot; with photo</div></div><span class="as-tag in">IN</span></div>
+                            <div class="as-card as-row"><span class="as-dot c-pink"><i class="fa fa-user"></i></span><div><b>Guest</b><div style="color:#4A5B7A;font-size:10px">Flat 01</div></div><span class="as-tag out">OUT</span></div>
+                            <div class="as-card as-row"><span class="as-dot c-blue"><i class="fa fa-wrench"></i></span><div><b>Electrician</b><div style="color:#4A5B7A;font-size:10px">Flat C-12</div></div><span class="as-tag wait">WAIT</span></div>
+                        </div>
+                    </div>
+                    <figcaption class="as-cap">Security guard<small>Visitors in/out and attendance</small></figcaption>
+                </figure>
+                <figure class="as-phone">
+                    <div class="as-screen">
+                        <div class="as-top"><small>Visitor management</small><b>Gate Pass</b></div>
+                        <div class="as-body" style="text-align:center">
+                            <div class="as-qr" role="img" aria-label="Gate pass QR code"></div>
+                            <div><b style="font-size:13px">Guest &middot; Flat 01</b><div style="color:#4A5B7A;font-size:10px">Valid today &middot; one entry</div></div>
+                            <div class="as-card as-row" style="text-align:left"><span class="as-dot c-purple"><i class="fa fa-camera"></i></span><div><b>Photo at entry</b><div style="color:#4A5B7A;font-size:10px">Kept in the gate register</div></div></div>
+                            <div style="display:flex;gap:8px;margin-top:auto"><span class="as-btn ghost" style="flex:1">Reject</span><span class="as-btn orange" style="flex:1">Approve</span></div>
+                        </div>
+                    </div>
+                    <figcaption class="as-cap">Gate pass<small>QR pass, approve from the phone</small></figcaption>
+                </figure>
+            </div>
+            <div class="as-feats">
+                <div class="as-feat"><i class="fa fa-key"></i><div><b>6-digit code login</b><span>Members, guards and admins log in with a code on their mobile or e-mail.</span></div></div>
+                <div class="as-feat"><i class="fa fa-file-text-o"></i><div><b>Bills &amp; bill PDF</b><span>Every maintenance bill on the phone, ready to download.</span></div></div>
+                <div class="as-feat"><i class="fa fa-inr"></i><div><b>Pay Now</b><span>Online payment with the receipt posted automatically.</span></div></div>
+                <div class="as-feat"><i class="fa fa-book"></i><div><b>Ledger &amp; receipts</b><span>Full member ledger and every receipt, always up to date.</span></div></div>
+                <div class="as-feat"><i class="fa fa-bullhorn"></i><div><b>Notices</b><span>Society notices reach every member instantly.</span></div></div>
+                <div class="as-feat"><i class="fa fa-comments-o"></i><div><b>Complaints</b><span>Raise a complaint and follow it till it is resolved.</span></div></div>
+                <div class="as-feat"><i class="fa fa-qrcode"></i><div><b>Visitors &amp; gate pass</b><span>QR gate passes, visitor approval and in/out times with photos.</span></div></div>
+                <div class="as-feat"><i class="fa fa-shield"></i><div><b>Security guard app</b><span>Visitor entry, gate register and guard attendance.</span></div></div>
+                <div class="as-feat"><i class="fa fa-bell"></i><div><b>Instant alerts</b><span>Members get a ring when a visitor is at the gate.</span></div></div>
+                <div class="as-feat"><i class="fa fa-whatsapp"></i><div><b>WhatsApp bills</b><span>Bill PDFs sent to members on WhatsApp.</span></div></div>
+                <div class="as-feat"><i class="fa fa-sliders"></i><div><b>Admin app &amp; rights</b><span>Committee admin app, with features switched on per society.</span></div></div>
+            </div>
+        </section>
+
         <section class="glance">
             <div class="wrap">
                 <div class="section-head reveal">
@@ -470,7 +587,7 @@
             <div class="wrap">
                 <div class="foot-grid">
                     <div>
-                        <span class="foot-logo"><img src="{{ asset('images/easylogistic-7-6.png') }}" alt="Easy Logics Technology"></span>
+                        <span class="foot-logo"><img src="{{ asset('images/elt-logo-full.png') }}" alt="ELT - Easy Logics Technology"></span>
                         <p>GST-compliant society accounting &amp; management software for committees, property managers, accountants and auditors &mdash; on one integrated platform.</p>
                         <div class="foot-social">
                             <a href="#" aria-label="Facebook"><i class="fa fa-facebook"></i></a>
@@ -621,5 +738,31 @@
         @endif
         </script>
 
-    </body>
+            <script>
+        (function () {
+            var st = document.getElementById('h3dStage');
+            if (!st || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            var hero = st.closest('.hero');
+            hero.addEventListener('mousemove', function (e) {
+                var r = hero.getBoundingClientRect();
+                var x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+                st.style.transform = 'rotateX(' + (14 - y * 10) + 'deg) rotateY(' + (-22 + x * 14) + 'deg) rotateZ(2deg)';
+            });
+            hero.addEventListener('mouseleave', function () { st.style.transform = ''; });
+        })();
+        (function () {
+            if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            var els = document.querySelectorAll('.section-head, .glance-item, .feat-card, .pf-col, .trust-cell, .detail-text, .detail-media, .why-item, .founder-card, .partners .wrap > *, .enquiry-copy, .enquiry-card');
+            var io = new IntersectionObserver(function (entries) {
+                entries.forEach(function (en) { if (en.isIntersecting) { en.target.classList.add('d3-in'); io.unobserve(en.target); } });
+            }, { threshold: 0.12 });
+            els.forEach(function (el, i) {
+                if (el.getBoundingClientRect().top < window.innerHeight) return;   // already on screen: leave it
+                el.classList.add('d3-reveal');
+                el.style.transitionDelay = ((i % 4) * 90) + 'ms';
+                io.observe(el);
+            });
+        })();
+        </script>
+</body>
 </html>

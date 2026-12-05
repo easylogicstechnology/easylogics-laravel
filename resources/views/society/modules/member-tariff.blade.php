@@ -195,7 +195,7 @@ function loadAllMemberTariff() {
         headers: {'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}'},
         body: JSON.stringify({building_id: buildingId, wing_id: wingId})
     })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { if (!r.ok) throw new Error('server error ' + r.status); return r.json(); })
     .then(function(data) {
         var heads = data.ledger_heads;
         var members = data.members;
@@ -258,6 +258,9 @@ function loadAllMemberTariff() {
 
         document.getElementById('allMemberTariffData').innerHTML = html;
         document.getElementById('allMemberUpdateBtn').style.display = '';
+    })
+    .catch(function(err) {
+        document.getElementById('allMemberTariffData').innerHTML = '<p style="color:#c5221f;">Could not load the tariff (' + escHtml(err && err.message ? err.message : 'network error') + '). <a href="javascript:void(0)" onclick="loadAllMemberTariff()">Try again</a></p>';
     });
 }
 
