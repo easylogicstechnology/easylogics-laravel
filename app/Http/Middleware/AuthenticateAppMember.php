@@ -16,6 +16,12 @@ use Symfony\Component\HttpFoundation\Response;
  * The flat comes from the "X-Member-Id" header, else the flat chosen at login, else the user's first active flat.
  * It must belong to this user (members.user_id) and be active, so one member can never read another's flat,
  * and every query below is scoped to that flat's society.
+ *
+ * A flat asked for in X-Member-Id that is not this user's active flat is refused (403, code flat_not_linked):
+ * the app then drops its saved flat and asks again without the header.
+ * Without the header, a login flat that is no longer linked (made inactive / transferred / moved to another login
+ * on the website) falls back to the user's first active flat, and the token remembers it - so the member is not
+ * stuck on an old flat. With no active flat at all: 403 flat_not_linked, and the app sends the member to log in again.
  */
 class AuthenticateAppMember
 {
@@ -31,11 +37,23 @@ class AuthenticateAppMember
             return response()->json(['message' => 'Please log in again.'], 401);
         }
 
-        $wanted = $request->header('X-Member-Id') ?: $token->member_id;
         $flats = Member::where('user_id', $user->id)->where('status', 1);
-        $member = $wanted ? (clone $flats)->where('id', (int) $wanted)->first() : $flats->orderBy('id')->first();
-        if (!$member) {
-            return response()->json(['message' => 'This flat is not linked to your login.'], 403);
+        $asked = $request->header('X-Member-Id');
+        if ($asked) {
+            $member = (clone $flats)->where('id', (int) $asked)->first();
+            if (!$member) {
+                return response()->json(['message' => 'This flat is not linked to your login.', 'code' => 'flat_not_linked'], 403);
+            }
+        } else {
+            $member = $token->member_id ? (clone $flats)->where('id', (int) $token->member_id)->first() : null;
+            $member ??= (clone $flats)->orderBy('id')->first();
+            if (!$member) {
+                return response()->json(['message' => 'No active flat is linked to your login any more. Please contact your society office.',
+                    'code' => 'flat_not_linked'], 403);
+            }
+            if ((int) $token->member_id !== (int) $member->id) {
+                $token->forceFill(['member_id' => $member->id])->saveQuietly();
+            }
         }
 
         // last_used_at at most once every 5 minutes (no write on every request)

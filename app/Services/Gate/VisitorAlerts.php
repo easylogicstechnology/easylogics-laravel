@@ -70,6 +70,11 @@ class VisitorAlerts
             $photo = '';
             if ($s['notify_photo'] && ($row['has_photo'] ?? false)) {
                 $photo = URL::temporarySignedRoute('push.photo', now()->addMinutes(max(2, (int) $s['approval_timeout_min'] + 1)), ['id' => $v->id]);
+                // Android phones do not load http:// pictures. Behind an https proxy Laravel may see http and sign an
+                // http:// link: give the phone the https:// form (the server still sees http, so the signature holds).
+                if (str_starts_with((string) config('app.url'), 'https://') && str_starts_with($photo, 'http://')) {
+                    $photo = 'https://' . substr($photo, 7);
+                }
             }
             $ttl = $v->approval_due_at ? max(30, now()->diffInSeconds($v->approval_due_at, false)) : 600;
             Fcm::send($tokens, [
