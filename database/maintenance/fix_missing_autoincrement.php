@@ -9,10 +9,10 @@
  * What --apply does, per table that has a numeric `id` without AUTO_INCREMENT:
  *   1. Copies the table to bak_20261213_<table> (full backup, same rows).
  *   2. Stops for this table if it has duplicate non-zero ids (needs a manual look).
- *   3. Rows with id = 0 are renumbered ONLY in society_ledger_heads (MAX(id)+1, +2, ...), society by society.
- *      Any other table that still has id-0 rows is SKIPPED (reported, not touched), because other tables
- *      may point at that 0 (e.g. society_id). Ledger-head / bank columns that are 0 in the affected
- *      societies are only REPORTED - a 0 there can also mean "none", so nothing is moved automatically.
+ *   3. Rows with id = 0 are renumbered ONLY in society_ledger_heads and society_banks (MAX(id)+1, +2, ...),
+ *      society by society. Any other table with id-0 rows is SKIPPED (reported, not touched).
+ *      For a society with exactly ONE id-0 ledger head, its LEDGER_REFS rows that are 0 move to the new id.
+ *      With several id-0 heads the references stay 0 (it can't be told which head they meant) - reported.
  *   4. Restores PRIMARY KEY (id) and AUTO_INCREMENT, keeping the column type.
  * It never deletes rows.
  */
@@ -32,6 +32,15 @@ if (!in_array($mode, ['--check', '--apply'], true)) {
 $apply = $mode === '--apply';
 $stamp = '20261213';
 $db = DB::getDatabaseName();
+
+// Columns that point at a ledger head id. When a society has exactly ONE head with id 0, its rows here that are 0
+// belong to that head and are moved to the head's new id (13-12-2026: society 103596, LIFE MEMBERSHIP FEES).
+const LEDGER_REFS = [
+    ['journal_vouchers', 'jv_credit_ledger_head_id'],
+    ['journal_vouchers', 'jv_debit_ledger_head_id'],
+    ['member_tariffs', 'ledger_head_id'],
+    ['society_banks', 'bank_ledger_head_id'],
+];
 
 function out($s = '') { echo $s . PHP_EOL; }
 
@@ -79,7 +88,7 @@ foreach ($tables as $row) {
     if ($pkCols && $pkCols !== ['id']) { out("   SKIP: primary key is on other column(s) - needs a manual look."); $problems++; continue; }
     if ($dups) { out("   SKIP: duplicate non-zero ids, e.g. " . implode(', ', array_map(fn ($d) => "{$d->id} x{$d->c}", $dups))); $problems++; continue; }
 
-    $renumberable = ($t === 'society_ledger_heads');
+    $renumberable = in_array($t, ['society_ledger_heads', 'society_banks'], true);
     if ($zero && !$renumberable) { out("   SKIP: $zero row(s) with id 0 - other tables may point at them, needs a manual look."); $problems++; continue; }
 
     $hasSociety = DB::getSchemaBuilder()->hasColumn($t, 'society_id');
@@ -88,6 +97,15 @@ foreach ($tables as $row) {
         out("   id0 rows by society: " . json_encode($fixedIds[$t]));
     }
     if ($zero) out("   will renumber $zero row(s) with id 0 -> " . ($max + 1) . ".." . ($max + $zero));
+    if ($zero && $t === 'society_ledger_heads') {
+        foreach (($fixedIds[$t] ?? []) as $sid => $cnt) {
+            if ((int) $cnt !== 1 || !$sid) { out("   society $sid: $cnt id-0 heads - references that are 0 stay 0 (can't tell which head)"); continue; }
+            foreach (LEDGER_REFS as [$rt, $rc]) {
+                $c = DB::table($rt)->where('society_id', (int) $sid)->where($rc, 0)->count();
+                if ($c) out("   society $sid: will move $rt.$rc 0 -> its new head id : $c row(s)");
+            }
+        }
+    }
     out("   will restore: " . ($pkCols ? '' : 'PRIMARY KEY(id) + ') . "AUTO_INCREMENT");
 
     if (!$apply) continue;
@@ -106,7 +124,21 @@ foreach ($tables as $row) {
             $q = "UPDATE `$t` SET id = (@elt_n := @elt_n + 1) WHERE id = 0" . ($sid !== null && $sid !== '' ? ' AND society_id = ' . (int) $sid : '');
             $n = DB::update($q);
             $newFirst = $next + 1; $next += $n;
-            out("   society $sid: renumbered $n head(s) -> $newFirst.." . $next);
+            out("   society $sid: renumbered $n row(s) -> $newFirst.." . $next);
+            if ($t === 'society_ledger_heads' && $n === 1 && $sid) {
+                foreach (LEDGER_REFS as $ri => [$rt, $rc]) {
+                    $c = DB::table($rt)->where('society_id', (int) $sid)->where($rc, 0)->count();
+                    if (!$c) continue;
+                    // backup of exactly the rows that change (restore: copy them back by id); short name, MySQL allows 64 chars
+                    $rb = 'bak_' . $stamp . '_ref' . $ri . '_' . (int) $sid;
+                    out("      backup of $rt.$rc rows: $rb");
+                    if (!DB::getSchemaBuilder()->hasTable($rb)) {
+                        DB::statement("CREATE TABLE `$rb` AS SELECT * FROM `$rt` WHERE society_id = " . (int) $sid . " AND `$rc` = 0");
+                    }
+                    $m = DB::table($rt)->where('society_id', (int) $sid)->where($rc, 0)->update([$rc => $newFirst]);
+                    if ($m) out("      moved $rt.$rc 0 -> $newFirst : $m row(s)");
+                }
+            }
         }
     }
     $alter = "ALTER TABLE `$t` MODIFY `id` {$row->type} NOT NULL AUTO_INCREMENT" . ($pkCols ? '' : ', ADD PRIMARY KEY (`id`)');
