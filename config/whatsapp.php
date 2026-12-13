@@ -31,4 +31,8 @@ return [
     // ELT Society app: login code on WhatsApp. An APPROVED template whose body has one variable {{1}} = the 6-digit code.
     // Empty = codes are not sent on WhatsApp (the app then uses the member's e-mail).
     'otp_template' => env('WHATSAPP_OTP_TEMPLATE', ''),
+    // Member Payments > WhatsApp Receipts (CakePHP WhatsApp.receipt_template_name / receipt_body_params).
+    // Body fields: member_name, flat_no, receipt_no, amount, payment_date, payment_mode, cheque_no, society_name.
+    'receipt_template_name' => env('WHATSAPP_RECEIPT_TEMPLATE', 'payment_receipt'),
+    'receipt_body_params' => env('WHATSAPP_RECEIPT_BODY_PARAMS', 'member_name,flat_no,receipt_no,amount,payment_date'),
 ];

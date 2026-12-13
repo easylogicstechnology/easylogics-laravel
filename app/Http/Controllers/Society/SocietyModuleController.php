@@ -2865,15 +2865,165 @@ class SocietyModuleController extends Controller
     {
         $societyId = $this->societyId();
         $fyId = $this->fyId();
-        $paymentModes = [1 => 'Cash', 3 => 'Cheque', 2 => 'NEFT', 4 => 'Other'];
+        $paymentModes = [1 => 'Cash', 3 => 'Cheque', 2 => 'NEFT', 4 => 'Other', 5 => 'Online', 6 => 'UPI Payment'];
         $items = MemberPayment::where('society_id', $societyId)
             ->where('financial_year_id', $fyId)
             ->with('member')
             ->orderByDesc('id')
             ->get();
         $paymentsLocked = $this->paymentsLocked();
+        // CakePHP member_payments.ctp: "Society Bank" is the society's Cash / Bank Balances ledger head
+        // (society_bank_id holds a ledger head id; Cash payments use the cash heads)
+        $bankHeads = $this->societyBankBalanceHeadsList($societyId)->all();
+        $cashHeads = $this->societyCashBalanceHeadsList($societyId)->all();
 
-        return view('society.modules.member-payments', compact('items', 'fyId', 'paymentModes', 'paymentsLocked'));
+        return view('society.modules.member-payments', compact('items', 'fyId', 'paymentModes', 'paymentsLocked', 'bankHeads', 'cashHeads'));
+    }
+
+    /**
+     * CakePHP society_bills/whatsapp_send_receipts: send the ticked receipts' PDF to the members on WhatsApp
+     * (at most 50 at a time). Template = whatsapp.receipt_template_name, body = whatsapp.receipt_body_params.
+     */
+    public function whatsappSendReceipts(Request $request)
+    {
+        @set_time_limit(600);
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array) $request->input('payment_ids', [])))));
+        if (empty($ids)) {
+            return response()->json(['error' => 'Select at least one receipt.']);
+        }
+        if (count($ids) > 50) {
+            return response()->json(['error' => 'Please send at most 50 receipts at a time.']);
+        }
+
+        $societyId = $this->societyId();
+        $wa = \App\Services\WhatsApp\WhatsAppService::forSociety($societyId);
+        $template = trim((string) ($wa->config('receipt_template_name') ?: config('whatsapp.receipt_template_name')));
+        if ($template === '') {
+            return response()->json(['error' => 'The WhatsApp receipt template is not set (WHATSAPP_RECEIPT_TEMPLATE).']);
+        }
+        $wanted = trim((string) ($wa->config('receipt_body_params') ?: config('whatsapp.receipt_body_params')));
+        if ($wanted === '') {
+            $wanted = 'member_name,flat_no,receipt_no,amount,payment_date';
+        }
+
+        $payments = MemberPayment::with('member')->where('society_id', $societyId)->whereIn('id', $ids)
+            ->orderBy('receipt_id')->orderBy('id')->get();
+        if ($payments->isEmpty()) {
+            return response()->json(['error' => 'No receipts found.']);
+        }
+        $societyName = (string) ($this->getSociety()->society_name ?? '');
+        $modes = [1 => 'Cash', 3 => 'Cheque', 2 => 'NEFT', 4 => 'Other', 5 => 'Online', 6 => 'UPI Payment'];
+
+        $results = [];
+        $stopped = false;
+        $stopReason = '';
+        foreach ($payments as $p) {
+            $m = $p->member;
+            $row = [
+                'payment_id' => (int) $p->id,
+                'receipt_no' => $p->receipt_id,
+                'flat_no' => $m->flat_no ?? '',
+                'member_name' => trim(($m->member_prefix ?? '') . ' ' . ($m->member_name ?? '')),
+                'phone' => $m->member_phone ?? '',
+                'status' => '',
+                'error' => '',
+            ];
+            if ($stopped) {
+                $row['status'] = 'NOT_SENT';
+                $row['error'] = $stopReason;
+                $results[] = $row;
+                continue;
+            }
+            if ($m && (int) $p->member_transfer < (int) $m->member_transfer) {
+                $row['status'] = 'SKIPPED';
+                $row['error'] = "Receipt of the previous owner of this flat - the phone on file is the new owner's, so it was not sent.";
+                $results[] = $row;
+                continue;
+            }
+            $phone = \App\Services\WhatsApp\WhatsAppService::validatePhone($row['phone']);
+            if (!$phone['valid']) {
+                $row['status'] = 'NO_PHONE';
+                $row['error'] = $phone['error'];
+                $results[] = $row;
+                continue;
+            }
+            try {
+                $data = $this->buildMemberPaymentVoucherData($p->id);
+                $data['isPdf'] = true;
+                $pdfBytes = \Barryvdh\DomPDF\Facade\Pdf::loadView('society.modules.member-payment-voucher', $data)->setPaper('a5')->output();
+                $dir = public_path('tmp');
+                if (!is_dir($dir)) {
+                    mkdir($dir, 0755, true);
+                }
+                $file = 'Receipt_' . preg_replace('/[^A-Za-z0-9_-]/', '_', (string) $row['flat_no']) . '_' . (int) $p->receipt_id . '_' . time() . '_' . mt_rand(100, 999) . '.pdf';
+                if (file_put_contents($dir . DIRECTORY_SEPARATOR . $file, $pdfBytes) === false) {
+                    throw new \RuntimeException('could not write ' . $file);
+                }
+                $base = rtrim((string) config('whatsapp.pdf_base_url'), '/') ?: rtrim(url('/'), '/');
+                $pdfUrl = $base . '/tmp/' . rawurlencode($file);
+            } catch (\Throwable $e) {
+                \Log::error('WhatsApp receipt PDF failed for payment ' . $p->id . ': ' . $e->getMessage());
+                $row['status'] = 'FAILED';
+                $row['error'] = 'Receipt PDF could not be created.';
+                $results[] = $row;
+                continue;
+            }
+
+            $fields = [
+                'member_name' => $row['member_name'],
+                'flat_no' => (string) $row['flat_no'],
+                'receipt_no' => (string) $p->receipt_id,
+                'amount' => number_format((float) $p->amount_paid, 2),
+                'payment_date' => ($p->payment_date && $p->payment_date != '0000-00-00') ? date('d/m/Y', strtotime($p->payment_date)) : '',
+                'payment_mode' => $modes[$p->payment_mode] ?? '',
+                'cheque_no' => (string) $p->cheque_reference_number,
+                'society_name' => $societyName,
+            ];
+            $params = [];
+            foreach (explode(',', $wanted) as $name) {
+                $name = trim($name);
+                if (array_key_exists($name, $fields)) {
+                    $v = \App\Services\WhatsApp\WhatsAppService::bodyParamSafe($fields[$name]);
+                    $params[] = $v === '' ? '-' : $v;
+                }
+            }
+
+            $api = $wa->send($phone['phone'], $params, $pdfUrl, '', [
+                'template_name' => $template,
+                'file_name' => 'Receipt_' . $p->receipt_id . '.pdf',
+                'callback' => 'receipt_send',
+            ]);
+            if (!empty($api['rate_limited'])) {
+                $row['status'] = 'NOT_SENT';
+                $row['error'] = 'WhatsApp limit reached (' . $api['error'] . '). Try again later.';
+                $stopped = true;
+                $stopReason = 'Not sent - WhatsApp limit reached, try these again later.';
+            } elseif (!empty($api['success'])) {
+                $row['status'] = 'SENT';
+            } elseif (stripos((string) $api['error'], 'template') !== false && (stripos((string) $api['error'], 'no approved') !== false || stripos((string) $api['error'], 'not found') !== false)) {
+                $row['status'] = 'FAILED';
+                $row['error'] = 'WhatsApp receipt template "' . $template . '" approved nahi hai. WhatsApp provider ke dashboard > Templates me isi naam se template (Document/PDF header ke saath) approve karwaiye, phir dobara bhejiye. (' . $api['error'] . ')';
+                $stopped = true;
+                $stopReason = 'Not sent - receipt template is not approved yet (see the first row).';
+            } elseif (!empty($api['auth_failed'])) {
+                $row['status'] = 'FAILED';
+                $row['error'] = 'WhatsApp API key refused (' . $api['error'] . ').';
+                $stopped = true;
+                $stopReason = 'Not sent - WhatsApp API key was refused (see the first row).';
+            } else {
+                $row['status'] = 'FAILED';
+                $row['error'] = (string) $api['error'];
+            }
+            \Log::info('WhatsApp receipt ' . $row['status'] . ': society ' . $societyId . ', payment ' . $p->id . ', receipt ' . $p->receipt_id . ', flat ' . $row['flat_no'] . ($row['error'] !== '' ? ', ' . $row['error'] : ''));
+            $results[] = $row;
+        }
+
+        $counts = ['SENT' => 0, 'FAILED' => 0, 'NO_PHONE' => 0, 'SKIPPED' => 0, 'NOT_SENT' => 0];
+        foreach ($results as $r) {
+            $counts[$r['status']]++;
+        }
+
+        return response()->json(['results' => $results, 'counts' => $counts]);
     }
 
     public function addMemberPayment(Request $request, $id = null)

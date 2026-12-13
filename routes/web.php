@@ -362,6 +362,7 @@ Route::middleware(['auth', EnsureRole::class . ':Society'])->prefix('society')->
     Route::match(['get', 'post'], '/member-payments/add/{id?}', [SocietyModuleController::class, 'addMemberPayment'])->name('society.addMemberPayment')->middleware(CheckSubResellerModule::class . ':mm_memberpayments,auto');
     Route::delete('/member-payments/{id}', [SocietyModuleController::class, 'deleteMemberPayment'])->name('society.deleteMemberPayment')->middleware(CheckSubResellerModule::class . ':mm_memberpayments,delete');
     Route::get('/member-payments/download-sample-template', [SocietyModuleController::class, 'downloadSampleMemberPaymentTemplate'])->name('society.downloadSampleMemberPaymentTemplate');
+    Route::post('/member-payments/whatsapp-receipts', [SocietyModuleController::class, 'whatsappSendReceipts'])->name('society.whatsappSendReceipts');
     Route::get('/member-payments/{id}/voucher', [SocietyModuleController::class, 'memberPaymentVoucher'])->name('society.memberPaymentVoucher');
     Route::get('/member-payments/{id}/voucher/pdf', [SocietyModuleController::class, 'memberPaymentVoucherPdf'])->name('society.memberPaymentVoucherPdf');
     Route::get('/member-receipt', [SocietyModuleController::class, 'memberReceipt'])->name('society.memberReceipt');
