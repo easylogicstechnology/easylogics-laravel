@@ -12,6 +12,34 @@
         <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
         <link href="{{ asset('css/home.css') }}?v={{ filemtime(public_path('css/home.css')) }}" rel="stylesheet">
         <link href="{{ asset('css/home-3d.css') }}?v={{ filemtime(public_path('css/home-3d.css')) }}" rel="stylesheet">
+        <style>
+            /* 13-12-2026: app QR at the top of the home page */
+            .aq-top{position:relative;z-index:2;padding:34px 0 20px;scroll-margin-top:86px}
+            .hero-qr{display:inline-flex;align-items:center;gap:16px;margin:22px 0 6px;padding:10px 20px 10px 10px;border-radius:22px;text-decoration:none;color:#fff;
+                background:linear-gradient(150deg,rgba(255,255,255,.16),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.28);
+                box-shadow:0 6px 0 rgba(0,0,0,.28),0 22px 34px -16px rgba(0,0,0,.6);transform:perspective(700px) rotateX(8deg) rotateY(-10deg);transition:transform .35s cubic-bezier(.2,.8,.2,1);animation:hqFloat 5s ease-in-out infinite}
+            .hero-qr:hover{transform:perspective(700px) rotateX(0) rotateY(0) translateY(-3px);animation-play-state:paused;color:#fff}
+            .hq-code{position:relative;flex:none;width:96px;height:96px;padding:4px;border-radius:16px;background:#fff;overflow:hidden;
+                box-shadow:1px 1px 0 #D3DCEC,2px 2px 0 #C9D4E7,3px 3px 0 #BFCBE2,4px 4px 0 #B4C1DB,5px 5px 0 #AAB8D5,0 12px 22px -6px rgba(0,0,0,.5)}
+            .hq-code img{display:block;width:100%;height:100%;image-rendering:pixelated}
+            .hq-code img.hq-logo{position:absolute;left:50%;top:50%;width:18%;height:auto;transform:translate(-50%,-50%)}
+            .hq-scan{position:absolute;left:8%;right:8%;top:8%;height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#F7941D,transparent);box-shadow:0 0 10px 2px rgba(247,148,29,.5);animation:hqScan 2.6s ease-in-out infinite}
+            .hq-txt{display:flex;flex-direction:column;gap:3px;text-align:left}
+            .hq-txt small{font:700 11px Inter,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#FFC61E}
+            .hq-txt b{font:800 20px Poppins,Inter,sans-serif;color:#fff;line-height:1.1}
+            .hq-txt em{font:500 12.5px Inter,sans-serif;font-style:normal;color:rgba(255,255,255,.78)}
+            @keyframes hqFloat{0%,100%{transform:perspective(700px) rotateX(8deg) rotateY(-10deg) translateY(0)}50%{transform:perspective(700px) rotateX(4deg) rotateY(-4deg) translateY(-6px)}}
+            @keyframes hqScan{0%{top:8%}50%{top:90%}100%{top:8%}}
+            @media (min-width:1024px){
+                .hero .wrap{position:relative}
+                .hero-qr{position:absolute;top:26px;right:28px;z-index:6;margin:0;flex-direction:row-reverse;padding:10px 10px 10px 20px;
+                    background:linear-gradient(150deg,rgba(10,42,110,.92),rgba(7,15,34,.92));border-color:rgba(255,198,30,.45)}
+                .hero-qr .hq-txt{text-align:right}
+                .hq-code{width:112px;height:112px}
+            }
+            @media (max-width:760px){.hero-qr{transform:none;animation:none}.hq-code{width:84px;height:84px}.hq-txt b{font-size:18px}}
+            @media (prefers-reduced-motion:reduce){.hero-qr,.hq-scan{animation:none}}
+        </style>
     </head>
     <body>
         <!-- Top bar -->
@@ -63,8 +91,11 @@
                         <a class="btn btn-accent" href="javascript:void(0)" onclick="openLogin()"><i class="fa fa-rocket"></i> Get Started</a>
                         <a class="btn btn-ghost" href="#features"><i class="fa fa-play-circle"></i> Explore Features</a>
                         <a class="btn btn-outline" href="#enquiry"><i class="fa fa-envelope"></i> Enquiry</a>
-                        <a class="btn btn-ghost" href="#download-app"><i class="fa fa-qrcode"></i> Download App</a>
                     </div>
+                    <a class="hero-qr" href="#download-app" aria-label="Download the ELT Society app: scan the QR code">
+                        <span class="hq-code"><img src="{{ asset('images/elt-app-qr.svg') }}" alt="QR code to download the ELT Society app" width="88" height="88"><img class="hq-logo" src="{{ asset('images/elt-logo.png') }}" alt=""><i class="hq-scan"></i></span>
+                        <span class="hq-txt"><small><i class="fa fa-android"></i> ELT Society App</small><b>Scan to download</b><em>Free &middot; Android &middot; point your phone camera</em></span>
+                    </a>
                     <div class="hero-trust">
                         <span><i class="fa fa-check-circle"></i> Double-entry accounting</span>
                         <span><i class="fa fa-check-circle"></i> Cloud based</span>
@@ -97,6 +128,13 @@
             <svg class="hero-wave" viewBox="0 0 1440 70" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
                 <path fill="#ffffff" d="M0,40 C360,80 720,0 1080,24 C1260,36 1380,48 1440,40 L1440,70 L0,70 Z"></path>
             </svg>
+        </section>
+
+        {{-- 13-12-2026: ELT Society app - 3D download card with QR code, at the top of the page --}}
+        <section class="aq-top" id="download-app" aria-label="Download the ELT Society app">
+            <div class="wrap">
+                @include('partials.app-qr-card', ['aqHeading' => 'h2'])
+            </div>
         </section>
 
         <!-- At a glance : live figures, same source as the admin dashboard -->
@@ -201,10 +239,6 @@
                 <div class="as-feat"><i class="fa fa-bell"></i><div><b>Instant alerts</b><span>Members get a ring when a visitor is at the gate.</span></div></div>
                 <div class="as-feat"><i class="fa fa-whatsapp"></i><div><b>WhatsApp bills</b><span>Bill PDFs sent to members on WhatsApp.</span></div></div>
                 <div class="as-feat"><i class="fa fa-sliders"></i><div><b>Admin app &amp; rights</b><span>Committee admin app, with features switched on per society.</span></div></div>
-            </div>
-            {{-- 13-12-2026: 3D download card with QR code --}}
-            <div class="wrap" id="download-app" style="margin-top:56px;scroll-margin-top:96px">
-                @include('partials.app-qr-card', ['aqHeading' => 'h3'])
             </div>
         </section>
 
