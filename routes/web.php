@@ -369,6 +369,9 @@ Route::middleware(['auth', EnsureRole::class . ':Society'])->prefix('society')->
     Route::post('/load-member-payment-receipts', [SocietyModuleController::class, 'loadMemberPaymentReceipts'])->name('society.loadMemberPaymentReceipts');
     Route::post('/save-member-payment-receipts', [SocietyModuleController::class, 'saveMemberPaymentReceipts'])->name('society.saveMemberPaymentReceipts');
     Route::get('/member-receipt/bulk-paste', [SocietyModuleController::class, 'memberReceiptBulkPaste'])->name('society.memberReceiptBulkPaste');
+    // CakePHP SocietysMembers::bulk_paste_last_bill / save_bulk_paste_payment_last_bill
+    Route::get('/member-receipt/bulk-paste-last-bill', [SocietyModuleController::class, 'memberReceiptBulkPasteLastBill'])->name('society.memberReceiptBulkPasteLastBill');
+    Route::post('/member-receipt/bulk-paste-last-bill/save', [SocietyModuleController::class, 'saveMemberReceiptBulkPasteLastBill'])->name('society.saveMemberReceiptBulkPasteLastBill')->middleware(CheckSubResellerModule::class . ':tb_bulkpaste,add,json');
     Route::post('/member-receipt/bulk-paste/save', [SocietyModuleController::class, 'saveMemberReceiptBulkPaste'])->name('society.saveMemberReceiptBulkPaste')->middleware(CheckSubResellerModule::class . ':tb_bulkpaste,add,json');
     Route::get('/recalculate-bills', [SocietyModuleController::class, 'recalculateBills'])->name('society.recalculateBills');
     Route::get('/import-member-payments', [SocietyModuleController::class, 'importMemberPayments'])->name('society.importMemberPayments')->middleware(CheckSubResellerModule::class . ':mm_importmemberpayments,add');

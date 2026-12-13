@@ -1,5 +1,5 @@
 @extends('layouts.app')
-@section('title', 'Bulk Paste Member Receipts')
+@section('title', !empty($lastBillMode) ? 'Bulk Paste Member Payment - Last Bill Settlement' : 'Bulk Paste Member Receipts')
 @section('content')
 <style>
 .bulk-paste-container { padding: 0; }
@@ -37,14 +37,25 @@
 
 <div class="bulk-paste-container">
     <div class="page-header">
-        <h2>Bulk Paste Member Receipts</h2>
+        <h2>{{ !empty($lastBillMode) ? 'Bulk Paste Member Payment - Last Bill Settlement' : 'Bulk Paste Member Receipts' }}</h2>
         <div>
             <a href="{{ route('society.memberPayments') }}" class="btn btn-default btn-sm">Payment List</a>
+            @if(!empty($lastBillMode))
+            <a href="{{ route('society.memberReceiptBulkPaste') }}" class="btn btn-default btn-sm">Ordinary Bulk Paste</a>
+            @endif
             <a href="{{ route('society.addMemberPayment') }}" class="btn btn-default btn-sm">Single Payment</a>
         </div>
     </div>
 
     <div class="card">
+        @if(!empty($lastBillMode))
+        {{-- CakePHP bulk_paste_payment.ctp in lastBillMode --}}
+        <div style="margin-bottom:12px;padding:10px 14px;border-radius:8px;background:#C2185B;color:#fff;font-size:13px;">
+            <b>Last Bill Settlement:</b> every pasted payment is settled <b>only</b> against that member's latest regular bill,
+            in the order <b>Tax, then Interest, then Principal</b>. Older bills are never touched. If the payment is more than the latest
+            bill's outstanding amount, the rest stays on that bill as an advance (it is not carried to older bills).
+        </div>
+        @endif
         <div class="top-controls" style="display:flex;gap:15px;align-items:flex-end;flex-wrap:wrap;margin-bottom:15px;">
             <div class="form-group" style="margin-bottom:0;">
                 <label style="font-size:12px;font-weight:600;color:#555;display:block;margin-bottom:3px;">Cash Account <span style="font-weight:normal;color:#888;">(no Cheque/UPI rows ke liye)</span></label>
@@ -64,6 +75,31 @@
                     @endforeach
                 </select>
             </div>
+            @if(!empty($lastBillMode))
+            <div class="form-group" style="margin-bottom:0;">
+                <label style="font-size:12px;font-weight:600;color:#555;display:block;margin-bottom:3px;">Bill Type</label>
+                <select id="billType" class="form-control" style="width:150px;">
+                    <option value="reg" selected>Regular</option>
+                </select>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+                <label style="font-size:12px;font-weight:600;color:#555;display:block;margin-bottom:3px;">Settlement Order <span style="font-weight:normal;color:#888;">(latest bill)</span></label>
+                <select id="settleMode" class="form-control" style="width:250px;" onchange="settleModeChanged()">
+                    <option value="default" selected>Tax + Interest + Principal</option>
+                    <option value="principal_first">Principal + Interest + Tax</option>
+                    <option value="society">Society Settlement Order (parameter)</option>
+                    <option value="manual">Manual - set the order myself</option>
+                </select>
+            </div>
+            <div class="form-group" id="settleManualBox" style="display:none;margin-bottom:0;">
+                <label style="font-size:12px;font-weight:600;color:#555;display:block;margin-bottom:3px;">Manual order <span style="font-weight:normal;color:#888;">(1st is settled first)</span></label>
+                <div style="display:flex;gap:6px;">
+                    <select id="settleOrder1" class="form-control" style="width:120px;"><option value="TAX" selected>Tax</option><option value="INTEREST">Interest</option><option value="PRINCIPAL">Principal</option></select>
+                    <select id="settleOrder2" class="form-control" style="width:120px;"><option value="TAX">Tax</option><option value="INTEREST" selected>Interest</option><option value="PRINCIPAL">Principal</option></select>
+                    <select id="settleOrder3" class="form-control" style="width:120px;"><option value="TAX">Tax</option><option value="INTEREST">Interest</option><option value="PRINCIPAL" selected>Principal</option></select>
+                </div>
+            </div>
+            @endif
             <div class="form-group" style="margin-bottom:0;padding-top:18px;">
                 <span class="stats-bar" id="statsBar">
                     <span class="stat-item stat-total" id="statTotal">Rows: 0</span>
@@ -458,6 +494,36 @@ function showSaveErrors(failList, reasonCount, response) {
     box.scrollIntoView({behavior: 'smooth', block: 'center'});
 }
 
+@if(!empty($lastBillMode))
+function settleModeChanged() {
+    document.getElementById('settleManualBox').style.display = document.getElementById('settleMode').value === 'manual' ? '' : 'none';
+}
+// Last Bill Settlement: show, per row, what the payment did to the latest bill (CakePHP renderLastBillResults)
+function renderLastBillResults(response) {
+    var host = document.getElementById('lastBillResult');
+    if (!host) {
+        host = document.createElement('div');
+        host.id = 'lastBillResult';
+        host.style.marginTop = '16px';
+        document.getElementById('gridWrapper').parentNode.appendChild(host);
+    }
+    var esc = function (v) { return escHtmlB(v === undefined || v === null ? '' : v); };
+    var usedOrder = '';
+    (response.results || []).forEach(function (r) { if (!usedOrder && r.settle_order) { usedOrder = r.settle_order.join(' > '); } });
+    var html = '<h4 style="margin:0 0 8px;">Last Bill Settlement result' + (usedOrder ? ' <small style="color:#666;">(settled in the order ' + esc(usedOrder) + ')</small>' : '') + '</h4>'
+        + '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;" border="1" cellpadding="5"><thead><tr style="background:#0C325A;color:#fff;">'
+        + '<th>Row</th><th>Flat</th><th>Payment</th><th>Receipt</th><th>Bill No</th><th>Tax settled</th><th>Interest settled</th><th>Principal settled</th><th>Unallocated (advance)</th><th>Status</th></tr></thead><tbody>';
+    (response.results || []).forEach(function (r) {
+        var ok = r.status === 'success';
+        html += '<tr' + (ok ? '' : ' style="background:#fdecea;"') + '><td>' + esc(parseInt(r.row, 10) + 1) + '</td><td>' + esc(r.flat_number) + '</td><td>' + esc(r.amount) + '</td>'
+            + '<td>' + esc(r.receipt_id) + '</td><td>' + (ok ? esc(r.bill_no) + ' (id ' + esc(r.bill_id) + ')' : '') + '</td>'
+            + '<td>' + esc(r.tax_settled) + '</td><td>' + esc(r.interest_settled) + '</td><td>' + esc(r.principal_settled) + '</td><td>' + esc(r.unallocated) + '</td>'
+            + '<td>' + (ok ? 'Saved' : esc((r.errors || []).join('; '))) + '</td></tr>';
+    });
+    host.innerHTML = html + '</tbody></table></div>';
+}
+@endif
+
 function clearAllRows() {
     if (!confirm('Clear all rows?')) return;
     document.getElementById('gridBody').innerHTML = '';
@@ -672,7 +738,14 @@ function saveAllRows() {
         return;
     }
 
-    if (!confirm('Save ' + dataRows.length + ' rows? Check data carefully before saving.')) return;
+    var settleOrderInfo = '';
+    if (document.getElementById('settleMode')) {
+        var sm = document.getElementById('settleMode').value;
+        var mo = [document.getElementById('settleOrder1').value, document.getElementById('settleOrder2').value, document.getElementById('settleOrder3').value];
+        if (sm === 'manual' && (mo[0] === mo[1] || mo[0] === mo[2] || mo[1] === mo[2])) { alert('Manual order: choose Tax, Interest and Principal once each.'); return; }
+        settleOrderInfo = '\n\nSettlement order: ' + document.getElementById('settleMode').options[document.getElementById('settleMode').selectedIndex].text + (sm === 'manual' ? ' (' + mo.join(' > ') + ')' : '');
+    }
+    if (!confirm('Save ' + dataRows.length + ' rows? Check data carefully before saving.' + settleOrderInfo)) return;
 
     isSaving = true;
     var saveBtn = document.querySelector('.btn-success');
@@ -685,8 +758,14 @@ function saveAllRows() {
         bank_account_id: bankAccountId,
         rows: dataRows
     };
+    if (document.getElementById('settleMode')) {
+        postData.settle_mode = document.getElementById('settleMode').value;
+        if (postData.settle_mode === 'manual') {
+            postData.settle_order = [document.getElementById('settleOrder1').value, document.getElementById('settleOrder2').value, document.getElementById('settleOrder3').value];
+        }
+    }
 
-    fetch('{{ route('society.saveMemberReceiptBulkPaste') }}', {
+    fetch('{{ !empty($lastBillMode) ? route('society.saveMemberReceiptBulkPasteLastBill') : route('society.saveMemberReceiptBulkPaste') }}', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -749,6 +828,7 @@ function saveAllRows() {
             var msg = 'Saved: ' + response.added + ' / ' + response.total;
             if (response.failed > 0) msg += ' | Failed: ' + response.failed;
             showSaveErrors(failList, reasonCount, response);
+            if (typeof renderLastBillResults === 'function') { renderLastBillResults(response); }
             var reasons = Object.keys(reasonCount);
             if (reasons.length) {
                 msg += '\n\nKyun save nahi hua:';

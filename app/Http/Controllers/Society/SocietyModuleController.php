@@ -1076,6 +1076,312 @@ class SocietyModuleController extends Controller
     // Port of SocietysMembersController::_extractReceiptNumber() - pasted
     // receipt numbers often carry a prefix like "BR/04/000145"; pull the
     // trailing digit run out since receipt_id is a strict int column.
+    /**
+     * CakePHP SocietysMembers::bulk_paste_last_bill - the same Bulk Paste page in "Last Bill Settlement" mode.
+     */
+    public function memberReceiptBulkPasteLastBill()
+    {
+        $societyId = $this->societyId();
+        $societyBankLists = $this->societyBankBalanceHeadsList($societyId);
+        $societyCashLists = $this->societyCashBalanceHeadsList($societyId);
+        $membersList = Member::where('society_id', $societyId)->where('status', 1)->pluck('id', 'flat_no');
+        $lastBillMode = true;
+
+        return view('society.modules.member-receipt-bulk-paste', compact(
+            'societyBankLists', 'societyCashLists', 'membersList', 'lastBillMode'
+        ));
+    }
+
+    /**
+     * CakePHP SocietysMembers::save_bulk_paste_payment_last_bill: every pasted payment is settled ONLY against the
+     * member's latest regular bill (Tax, Interest, Principal unless another order is chosen). Older bills are never
+     * touched; anything above the bill's balance stays on it as an advance. Only that one bill row is updated.
+     */
+    public function saveMemberReceiptBulkPasteLastBill(Request $request)
+    {
+        set_time_limit(0);
+        $societyId = $this->societyId();
+        $fyId = $this->fyId();
+
+        $input = json_decode($request->getContent(), true);
+        if (empty($input)) $input = $request->all();
+        $rows = $input['rows'] ?? [];
+        $cashAccountId = $input['cash_account_id'] ?? 0;
+        $bankAccountId = $input['bank_account_id'] ?? 0;
+        if (empty($rows)) {
+            return response()->json(['success' => false, 'message' => 'No rows to save.']);
+        }
+
+        $existingReceipts = array_flip(MemberPayment::where('society_id', $societyId)->where('financial_year_id', $fyId)
+            ->pluck('receipt_id')->map(fn ($v) => (string) $v)->all());
+        $membersList = [];
+        foreach (Member::where('society_id', $societyId)->where('status', 1)->get(['id', 'flat_no']) as $m) {
+            $membersList[trim($m->flat_no)] = $m->id;
+        }
+        $settlementService = app(BillSettlementService::class);
+
+        $results = [];
+        $addedCount = 0;
+        $failedCount = 0;
+        $usedReceiptIds = [];
+        $settleOrder = null;
+
+        foreach ($rows as $index => $row) {
+            $errors = [];
+            $flatNo = trim($row['flat_number'] ?? '');
+            $receiptNoRaw = trim($row['receipt_number'] ?? '');
+            $receiptNo = $this->extractReceiptNumber($receiptNoRaw);
+            if ($receiptNoRaw !== '' && $receiptNo === '') {
+                $errors[] = 'Could not read a number from Receipt Number: ' . $receiptNoRaw;
+            }
+            $receiptDate = trim($row['receipt_date'] ?? '');
+            $chequeNo = trim($row['cheque_number'] ?? '');
+            $chequeDate = trim($row['cheque_date'] ?? '');
+            $upi = trim($row['upi'] ?? '');
+            $amount = trim(str_replace(',', '', $row['amount'] ?? ''));
+            $remarks = trim($row['remarks'] ?? '');
+
+            if ($flatNo === '') $errors[] = 'Flat Number required';
+            if ($receiptDate === '') $errors[] = 'Receipt Date required';
+            if ($amount === '' || !is_numeric($amount) || (float) $amount <= 0) {
+                $errors[] = 'Valid Amount required';
+            } elseif (!preg_match('/^\d{1,10}(\.\d{1,2})?$/', $amount)) {
+                $errors[] = 'Amount can have at most two decimals';
+            }
+
+            $memberId = 0;
+            if ($flatNo !== '') {
+                if (isset($membersList[$flatNo])) {
+                    $memberId = $membersList[$flatNo];
+                } else {
+                    $errors[] = 'Flat Number not found: ' . $flatNo;
+                }
+            }
+
+            $parsedReceiptDate = $this->parseExcelDate($receiptDate);
+            if ($receiptDate !== '' && empty($parsedReceiptDate)) {
+                $errors[] = 'Invalid Receipt Date format';
+            }
+            if (!empty($parsedReceiptDate) && !$this->isDateInCurrentFinancialYear($parsedReceiptDate)) {
+                $errors[] = 'Receipt Date not in current financial year';
+            }
+            $parsedChequeDate = '';
+            if ($chequeDate !== '') {
+                $parsedChequeDate = $this->parseExcelDate($chequeDate);
+                if (empty($parsedChequeDate)) {
+                    $errors[] = 'Invalid Cheque Date format';
+                }
+            }
+            if ($receiptNo !== '' && (isset($existingReceipts[$receiptNo]) || isset($usedReceiptIds[$receiptNo]))) {
+                $errors[] = 'Duplicate Receipt Number: ' . $receiptNo;
+            }
+
+            // the member's latest regular bill (bill_generated_date DESC, id DESC) for the current owner in this year
+            $transferId = 0;
+            $bill = null;
+            if (empty($errors) && $memberId) {
+                $transferId = (int) $settlementService->getLatestTransferNo($memberId, $societyId);
+                $bill = DB::table('member_bill_summaries')
+                    ->where('member_id', $memberId)->where('society_id', $societyId)->where('bill_type', 'reg')
+                    ->where('member_transfer', $transferId)->where('financial_year_id', $fyId)
+                    ->orderByDesc('bill_generated_date')->orderByDesc('id')->first();
+                if (!$bill) {
+                    $errors[] = 'No eligible last bill for this member (no regular bill in this financial year)';
+                } elseif (strtotime($bill->bill_generated_date) > strtotime($parsedReceiptDate)) {
+                    $errors[] = 'Receipt Date is before the latest bill date (' . date('d/m/Y', strtotime($bill->bill_generated_date)) . ') - no eligible last bill';
+                }
+            }
+
+            $paymentMode = 1;
+            $chequeRef = '';
+            if ($chequeNo !== '') {
+                $paymentMode = is_numeric($chequeNo) ? 3 : 4;
+                $chequeRef = $chequeNo;
+            } elseif ($upi !== '') {
+                $paymentMode = 2;
+                $chequeRef = $upi;
+            }
+            $societyBankId = ($paymentMode == 1) ? $cashAccountId : $bankAccountId;
+            if (empty($errors) && empty($societyBankId)) {
+                $errors[] = $paymentMode == 1 ? 'Cash Account not selected' : 'Bank Account not selected';
+            }
+
+            if (!empty($errors)) {
+                $failedCount++;
+                $results[] = ['row' => $index, 'status' => 'error', 'flat_number' => $flatNo, 'amount' => $amount, 'errors' => $errors];
+                continue;
+            }
+
+            if ($settleOrder === null) {
+                // one order for the whole paste, checked before anything is saved
+                $settleOrder = $this->lastBillSettleOrder($input['settle_mode'] ?? 'default', $input['settle_order'] ?? [], $societyId);
+                if ($settleOrder === false) {
+                    return response()->json(['success' => false, 'message' => 'Settlement order: choose Tax, Interest and Principal once each.']);
+                }
+            }
+
+            if ($receiptNo === '') {
+                $receiptNo = (string) ((MemberPayment::where('society_id', $societyId)->max('receipt_id') ?? 0) + 1);
+                while (isset($usedReceiptIds[$receiptNo]) || isset($existingReceipts[$receiptNo])) {
+                    $receiptNo = (string) ((int) $receiptNo + 1);
+                }
+            }
+
+            $split = $this->lastBillSplit($bill, (int) round(((float) $amount) * 100), $settleOrder);
+            $saved = $this->saveLastBillPayment([
+                'society_id' => $societyId,
+                'member_id' => $memberId,
+                'receipt_id' => $receiptNo,
+                'amount_paid' => (float) $amount,
+                'bill_month' => date('m', strtotime($parsedReceiptDate)),
+                'payment_mode' => $paymentMode,
+                'cheque_reference_number' => $chequeRef,
+                'payment_date' => $parsedReceiptDate,
+                'entry_date' => !empty($parsedChequeDate) ? $parsedChequeDate : now(),
+                'society_bank_id' => $societyBankId,
+                'member_bank_id' => 0,
+                'bill_type' => 'reg',
+                'narration' => $remarks !== '' ? $remarks : 'Bulk Paste Member Payment',
+                'financial_year_id' => $fyId,
+                'member_transfer' => $transferId,
+            ], $bill, $split);
+
+            if (!empty($saved['ok'])) {
+                $usedReceiptIds[$receiptNo] = true;
+                $addedCount++;
+                $results[] = [
+                    'row' => $index, 'status' => 'success', 'receipt_id' => $receiptNo, 'payment_id' => $saved['payment_id'],
+                    'flat_number' => $flatNo, 'amount' => $amount, 'bill_id' => $bill->id, 'bill_no' => $bill->bill_no,
+                    'settle_order' => $settleOrder,
+                    'tax_settled' => sprintf('%.2f', $split['TAX'] / 100), 'interest_settled' => sprintf('%.2f', $split['INTEREST'] / 100),
+                    'principal_settled' => sprintf('%.2f', $split['PRINCIPAL'] / 100), 'unallocated' => sprintf('%.2f', $split['UNALLOCATED'] / 100),
+                ];
+            } else {
+                $failedCount++;
+                $results[] = ['row' => $index, 'status' => 'error', 'flat_number' => $flatNo, 'amount' => $amount, 'errors' => [$saved['error']]];
+            }
+        }
+
+        return response()->json(['success' => true, 'total' => count($rows), 'added' => $addedCount, 'failed' => $failedCount, 'results' => $results]);
+    }
+
+    /** Cake _lastBillSplit(): how a payment (paise) is consumed by the latest bill, component by component; the rest is UNALLOCATED (advance). */
+    private function lastBillSplit($bill, int $cents, array $order): array
+    {
+        $split = ['TAX' => 0, 'INTEREST' => 0, 'PRINCIPAL' => 0, 'UNALLOCATED' => 0];
+        $fields = ['TAX' => 'tax_balance', 'INTEREST' => 'interest_balance', 'PRINCIPAL' => 'principal_balance'];
+        $left = $cents;
+        foreach ($order as $component) {
+            $available = (int) round(max(0, (float) $bill->{$fields[$component]}) * 100);
+            $take = min($left, $available);
+            $split[$component] = $take;
+            $left -= $take;
+        }
+        $split['UNALLOCATED'] = $left;
+
+        return $split;
+    }
+
+    /** Cake _lastBillSettleOrder(): default (T,I,P), principal_first (P,I,T), society (its Bill Settlement Order) or manual; false = bad manual order. */
+    private function lastBillSettleOrder($mode, $manual, $societyId)
+    {
+        $default = ['TAX', 'INTEREST', 'PRINCIPAL'];
+        if ($mode === 'principal_first') {
+            return ['PRINCIPAL', 'INTEREST', 'TAX'];
+        }
+        if ($mode === 'manual') {
+            $manual = array_map(fn ($c) => strtoupper(trim((string) $c)), is_array($manual) ? array_values($manual) : []);
+            $sorted = $manual;
+            sort($sorted);
+
+            return (count($manual) === 3 && $sorted === ['INTEREST', 'PRINCIPAL', 'TAX']) ? $manual : false;
+        }
+        if ($mode === 'society') {
+            $row = BillSettlementOrder::where('is_active', 1)->where('society_id', $societyId)->first();
+            if ($row && !empty($row->settle_order)) {
+                $map = ['tax' => 'TAX', 'interest' => 'INTEREST', 'principle' => 'PRINCIPAL', 'principal' => 'PRINCIPAL'];
+                $order = [];
+                foreach (explode(',', $row->settle_order) as $name) {
+                    $key = strtolower(trim($name));
+                    if (isset($map[$key]) && !in_array($map[$key], $order, true)) $order[] = $map[$key];
+                }
+                foreach ($default as $c) {
+                    if (!in_array($c, $order, true)) $order[] = $c;
+                }
+
+                return $order;
+            }
+        }
+
+        return $default;
+    }
+
+    /**
+     * Cake _saveLastBillPayment(): saves the payment, adds the split to ONLY that bill row and writes the settlement
+     * mapping. On any failure the payment is rolled back and the bill row put back as it was (bill tables may be MyISAM).
+     */
+    private function saveLastBillPayment(array $data, $bill, array $split): array
+    {
+        $fields = ['tax_paid', 'interest_paid', 'principal_paid', 'tax_balance', 'interest_balance', 'principal_balance', 'balance_amount'];
+        $paymentId = 0;
+        DB::beginTransaction();
+        try {
+            $payment = MemberPayment::create($data);
+            if (!$payment) {
+                throw new \RuntimeException('The payment could not be saved.');
+            }
+            $paymentId = (int) $payment->id;
+
+            $taxB = round((float) $bill->tax_balance - $split['TAX'] / 100, 2);
+            $intB = round((float) $bill->interest_balance - $split['INTEREST'] / 100, 2);
+            $prinB = round((float) $bill->principal_balance - ($split['PRINCIPAL'] + $split['UNALLOCATED']) / 100, 2);
+            DB::table('member_bill_summaries')->where('id', $bill->id)->update([
+                'tax_paid' => round((float) $bill->tax_paid + $split['TAX'] / 100, 2),
+                'interest_paid' => round((float) $bill->interest_paid + $split['INTEREST'] / 100, 2),
+                'principal_paid' => round((float) $bill->principal_paid + $split['PRINCIPAL'] / 100, 2),
+                'tax_balance' => $taxB,
+                'interest_balance' => $intB,
+                'principal_balance' => $prinB,
+                'balance_amount' => round($taxB + $intB + $prinB, 2),
+            ]);
+
+            MemberBillSettlement::create([
+                'member_id' => $bill->member_id,
+                'payment_id' => $paymentId,
+                'bill_summary_id' => $bill->id,
+                'bill_no' => $bill->bill_no,
+                'bill_type' => $bill->bill_type,
+                'bill_month' => $bill->month,
+                'principal_paid' => sprintf('%.2f', $split['PRINCIPAL'] / 100),
+                'interest_paid' => sprintf('%.2f', $split['INTEREST'] / 100),
+                'tax_paid' => sprintf('%.2f', $split['TAX'] / 100),
+                'payable_amount' => round($taxB + $intB + $prinB, 2),
+                'financial_year_id' => $data['financial_year_id'],
+            ]);
+            DB::commit();
+
+            return ['ok' => true, 'payment_id' => $paymentId];
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            \Log::error('Bulk Paste Last Bill Settlement failed (member ' . $data['member_id'] . '): ' . $e->getMessage());
+            try {
+                $restore = [];
+                foreach ($fields as $f) {
+                    $restore[$f] = $bill->{$f};
+                }
+                DB::table('member_bill_summaries')->where('id', $bill->id)->update($restore);
+                if ($paymentId > 0) {
+                    MemberBillSettlement::where('payment_id', $paymentId)->where('bill_summary_id', $bill->id)->delete();
+                    MemberPayment::where('id', $paymentId)->delete();
+                }
+            } catch (\Throwable $e2) {
+                \Log::error('Bulk Paste Last Bill Settlement: restoring the bill failed: ' . $e2->getMessage());
+            }
+
+            return ['ok' => false, 'error' => 'Payment not saved: ' . $e->getMessage() . ' Nothing was changed.'];
+        }
+    }
+
     private function extractReceiptNumber($raw)
     {
         $raw = trim($raw);
