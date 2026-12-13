@@ -25,16 +25,17 @@
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
         <div>
             Show
-            <select id="entriesCount" onchange="filterTable()" style="padding:4px 8px; border:1px solid #ddd; border-radius:3px;">
+            <select id="entriesCount" onchange="memberPage = 1; filterTable()" style="padding:4px 8px; border:1px solid #ddd; border-radius:3px;">
                 <option value="10">10</option>
                 <option value="25">25</option>
                 <option value="50">50</option>
                 <option value="100" selected>100</option>
+                <option value="0">All</option>
             </select>
             entries
         </div>
         <div>
-            Search: <input type="text" id="searchBox" onkeyup="filterTable()" style="padding:4px 8px; border:1px solid #ddd; border-radius:3px; width:200px;">
+            Search: <input type="text" id="searchBox" onkeyup="memberPage = 1; filterTable()" style="padding:4px 8px; border:1px solid #ddd; border-radius:3px; width:200px;">
         </div>
     </div>
 
@@ -82,7 +83,19 @@
         </table>
     </div>
 
-    <div id="paginationInfo" style="margin-top:12px; font-size:13px; color:#666;"></div>
+    {{-- CakePHP DataTables footer: "Showing x to y of z entries" + Previous / page numbers / Next --}}
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:12px;">
+        <div id="paginationInfo" style="font-size:13px; color:#666;"></div>
+        <div id="memberPager" class="mi-pager"></div>
+    </div>
+    <style>
+        .mi-pager{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+        .mi-pager button{min-width:34px;padding:5px 10px;border:1px solid #d0d7e2;background:#fff;color:#0A2A8F;border-radius:6px;font-size:13px;cursor:pointer;box-shadow:none}
+        .mi-pager button:hover:not(:disabled){background:#eef3ff}
+        .mi-pager button.active{background:#0A2A8F;color:#fff;border-color:#0A2A8F;font-weight:700}
+        .mi-pager button:disabled{color:#aaa;cursor:default;background:#f6f7f9}
+        .mi-pager span{padding:0 4px;color:#888}
+    </style>
 </div>
 
 {{-- Download Opening Balance Modal: only the ticked fields are downloaded --}}
@@ -172,9 +185,11 @@ var currentPage = 1;
     filterTable();
 })();
 
+var memberPage = 1;
+
 function filterTable() {
     var search = document.getElementById('searchBox').value.toLowerCase();
-    var limit = parseInt(document.getElementById('entriesCount').value);
+    var limit = parseInt(document.getElementById('entriesCount').value, 10) || 0; // 0 = All
     var tbody = document.getElementById('memberTable').querySelector('tbody');
     var filtered = [];
 
@@ -185,22 +200,60 @@ function filterTable() {
         }
     }
 
+    if (!memberPage) memberPage = 1; // the first call runs before 'var memberPage = 1' below
+    var pages = limit > 0 ? Math.max(1, Math.ceil(filtered.length / limit)) : 1;
+    if (memberPage > pages) memberPage = pages;
+    if (memberPage < 1) memberPage = 1;
+    var start = limit > 0 ? (memberPage - 1) * limit : 0;
+    var end = limit > 0 ? Math.min(start + limit, filtered.length) : filtered.length;
+
     tbody.innerHTML = '';
-    var shown = 0;
-    for (var j = 0; j < filtered.length && j < limit; j++) {
+    for (var j = start; j < end; j++) {
         tbody.appendChild(filtered[j]);
-        shown++;
     }
 
-    if (shown === 0) {
+    if (end <= start) {
         var emptyRow = document.createElement('tr');
         emptyRow.innerHTML = '<td colspan="10" style="text-align:center; color:#999;">No matching records found.</td>';
         tbody.appendChild(emptyRow);
     }
 
     document.getElementById('paginationInfo').textContent =
-        'Showing ' + (shown > 0 ? 1 : 0) + ' to ' + shown + ' of ' + filtered.length + ' entries' +
-        (search ? ' (filtered from ' + allRows.length + ' total)' : '');
+        'Showing ' + (end > start ? start + 1 : 0) + ' to ' + end + ' of ' + filtered.length + ' entries' +
+        (search ? ' (filtered from ' + allRows.length + ' total entries)' : '');
+    renderMemberPager(pages);
+}
+
+function goMemberPage(p) {
+    memberPage = p;
+    filterTable();
+    document.getElementById('memberTable').scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+
+function renderMemberPager(pages) {
+    var box = document.getElementById('memberPager');
+    if (!box) return;
+    box.innerHTML = '';
+    function btn(label, page, opts) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        if (opts && opts.active) b.className = 'active';
+        if (opts && opts.disabled) b.disabled = true;
+        else b.onclick = function () { goMemberPage(page); };
+        box.appendChild(b);
+    }
+    btn('Previous', memberPage - 1, {disabled: memberPage <= 1});
+    var last = 0;
+    for (var p = 1; p <= pages; p++) {
+        // show first, last and the pages around the current one (DataTables style)
+        if (p === 1 || p === pages || Math.abs(p - memberPage) <= 2) {
+            if (last && p - last > 1) { var gap = document.createElement('span'); gap.textContent = '…'; box.appendChild(gap); }
+            btn(String(p), p, {active: p === memberPage});
+            last = p;
+        }
+    }
+    btn('Next', memberPage + 1, {disabled: memberPage >= pages});
 }
 
 // Building-Wing cascade for CSV upload modal
