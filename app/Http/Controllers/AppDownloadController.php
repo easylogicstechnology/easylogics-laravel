@@ -2,38 +2,29 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\AppDownload;
+
 /**
- * Public download page for the ELT Society Android app (APK, not on the Play Store yet):
- *   GET /download-app      page with the button and install steps
- *   GET /download-app/apk  the file itself
- * The APK is NOT in git (52 MB, changes with every build): upload it on the server to
- *   storage/app/downloads/ELT-Society.apk   (CloudPanel File Manager, or scp)
- * It is kept by every deploy (storage/ is never reset).
+ * Public download page for the ELT Society Android app (APK, not on the Play Store):
+ *   GET /download-app            page with the 3D QR card, download button and install steps
+ *   GET /download-app/apk        the app file (64-bit, almost every phone)
+ *   GET /download-app/apk?old=1  the 32-bit file for very old phones (only when uploaded)
+ * Files: storage/app/downloads/ELT-Society.apk (+ optional ELT-Society-32bit.apk) - see App\Support\AppDownload.
  */
 class AppDownloadController extends Controller
 {
-    private function file(): string
-    {
-        return storage_path('app/downloads/ELT-Society.apk');
-    }
-
     public function page()
     {
-        $f = $this->file();
-        $ready = is_file($f);
-
-        return view('app-download', [
-            'ready' => $ready,
-            'sizeMb' => $ready ? round(filesize($f) / 1048576, 1) : null,
-            'updated' => $ready ? date('d-m-Y', filemtime($f)) : null,
-        ]);
+        return view('app-download', ['app' => AppDownload::info()]);
     }
 
     public function apk()
     {
-        abort_unless(is_file($this->file()), 404, 'The app file is not uploaded yet.');
+        $old = request()->boolean('old') && is_file(AppDownload::path(AppDownload::OLD));
+        $file = AppDownload::path($old ? AppDownload::OLD : AppDownload::MAIN);
+        abort_unless(is_file($file), 404, 'The app file is not uploaded yet.');
 
-        return response()->download($this->file(), 'ELT-Society.apk', [
+        return response()->download($file, $old ? 'ELT-Society-32bit.apk' : 'ELT-Society.apk', [
             'Content-Type' => 'application/vnd.android.package-archive',
             'Cache-Control' => 'no-cache',
         ]);

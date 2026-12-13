@@ -42,5 +42,8 @@
         </table>
     </section>
 </div>
+
+{{-- 13-12-2026: ELT Society app - 3D download card with QR --}}
+@include('partials.app-qr-card', ['aqCompact' => true, 'aqHeading' => 'h3'])
 </div>
 @endsection

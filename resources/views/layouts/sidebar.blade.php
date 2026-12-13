@@ -54,6 +54,9 @@
             <a href="{{ route('society.memberApp.register') }}" class="{{ request()->routeIs('society.memberApp.register') ? 'active' : '' }}">Gate Register</a>
             <a href="{{ route('society.memberApp.notices') }}" class="{{ request()->routeIs('society.memberApp.notices*') ? 'active' : '' }}">App Notices</a>
             <a href="{{ route('society.memberApp.complaints') }}" class="{{ request()->routeIs('society.memberApp.complaints*') ? 'active' : '' }}">App Complaints</a>
+            @if (\Illuminate\Support\Facades\Route::has('society.memberApp.appInvite'))
+            <a href="{{ route('society.memberApp.appInvite') }}" class="{{ request()->routeIs('society.memberApp.appInvite*') ? 'active' : '' }}">App Download &amp; Invite</a>
+            @endif
         </div>
         @endif
 

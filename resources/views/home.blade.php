@@ -37,6 +37,7 @@
                     <ul class="nav-links" id="navLinks">
                         <li><a href="#features">Features</a></li>
                         <li><a href="#app">App</a></li>
+                        <li><a href="#download-app" style="color:#B85F00;font-weight:700;white-space:nowrap">Get App</a></li>
                         <li><a href="#solutions">Solutions</a></li>
                         <li><a href="#why">Why Us</a></li>
                         <li><a href="#founder">Partners</a></li>
@@ -62,6 +63,7 @@
                         <a class="btn btn-accent" href="javascript:void(0)" onclick="openLogin()"><i class="fa fa-rocket"></i> Get Started</a>
                         <a class="btn btn-ghost" href="#features"><i class="fa fa-play-circle"></i> Explore Features</a>
                         <a class="btn btn-outline" href="#enquiry"><i class="fa fa-envelope"></i> Enquiry</a>
+                        <a class="btn btn-ghost" href="#download-app"><i class="fa fa-qrcode"></i> Download App</a>
                     </div>
                     <div class="hero-trust">
                         <span><i class="fa fa-check-circle"></i> Double-entry accounting</span>
@@ -199,6 +201,10 @@
                 <div class="as-feat"><i class="fa fa-bell"></i><div><b>Instant alerts</b><span>Members get a ring when a visitor is at the gate.</span></div></div>
                 <div class="as-feat"><i class="fa fa-whatsapp"></i><div><b>WhatsApp bills</b><span>Bill PDFs sent to members on WhatsApp.</span></div></div>
                 <div class="as-feat"><i class="fa fa-sliders"></i><div><b>Admin app &amp; rights</b><span>Committee admin app, with features switched on per society.</span></div></div>
+            </div>
+            {{-- 13-12-2026: 3D download card with QR code --}}
+            <div class="wrap" id="download-app" style="margin-top:56px;scroll-margin-top:96px">
+                @include('partials.app-qr-card', ['aqHeading' => 'h3'])
             </div>
         </section>
 

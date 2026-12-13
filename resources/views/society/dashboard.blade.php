@@ -32,6 +32,14 @@
     </div>
 </section>
 
+{{-- 13-12-2026: ELT Society app - 3D download card with QR, e-mail / WhatsApp the link to members --}}
+@include('partials.app-qr-card', [
+    'aqCompact' => true,
+    'aqHeading' => 'h3',
+    'aqInvite' => \Illuminate\Support\Facades\Route::has('society.memberApp.appInvite') ? route('society.memberApp.appInvite') : null,
+    'aqShare' => true,
+])
+
 <div class="e3-grid">
     <section class="e3-card">
         <h3><span class="e3-hi" aria-hidden="true"><i class="fa fa-exclamation-circle"></i></span>Due From Member</h3>

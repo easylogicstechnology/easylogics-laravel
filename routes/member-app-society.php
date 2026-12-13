@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Society\AppInviteController;
 use App\Http\Controllers\Society\GateController;
 use App\Http\Controllers\Society\MemberAppController;
 use App\Http\Middleware\EnsureRole;
@@ -25,4 +26,9 @@ Route::middleware(['auth', EnsureRole::class . ':Society'])->prefix('society/mem
     Route::get('/gate-register', [GateController::class, 'register'])->name('register');
     Route::get('/gate-register/{id}/photo', [GateController::class, 'visitorPhoto'])->whereNumber('id')->name('register.photo');
     Route::post('/gate-register/{id}/photo/delete', [GateController::class, 'deleteVisitorPhoto'])->whereNumber('id')->name('register.photo.delete');
+
+    // 13-12-2026: app download link + QR, e-mail it to members (preview first, then send in small batches)
+    Route::get('/app-invite', [AppInviteController::class, 'index'])->name('appInvite');
+    Route::get('/app-invite/preview', [AppInviteController::class, 'preview'])->name('appInvite.preview');
+    Route::post('/app-invite/send', [AppInviteController::class, 'send'])->name('appInvite.send');
 });
