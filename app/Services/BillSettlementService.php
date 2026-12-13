@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Member;
+use App\Models\BillSettlementOrder;
 use App\Models\MemberBillSettlement;
 use App\Models\MemberBillSummary;
 use App\Models\MemberPayment;
@@ -64,6 +65,12 @@ class BillSettlementService
             $interestTypeId = $societyParams->interest_type_id ?? 1;
             $interestRate = floatval($societyParams->interest_rate ?? 0);
             $methodId = $societyParams->method_id ?? 5;
+            // CakePHP updateMemberBillSummaryByIdCore(): Society Parameter "Settlement" 2 = LIFO (latest bill first), else FIFO,
+            // and the society's Bill Settlement Order decides which of tax / interest / principal is paid first.
+            $lifo = (int) ($societyParams->settlement ?? 1) === 2;
+            $settleOrder = self::normalizeSettleOrder(
+                BillSettlementOrder::where('is_active', 1)->where('society_id', $societyId)->value('settle_order')
+            );
 
             // Build bills array
             $billsArr = [];
@@ -92,7 +99,8 @@ class BillSettlementService
 
                 // Inner loop: allocate payments from bill 0 to current bill
                 $this->allocatePayments($billsArr, $outerIdx, $totalBills, $payments,
-                    $boundary, $paymentUsed, $settlementRecords, $memberId, $financialYearId, $chequeReturnPaymentIds);
+                    $boundary, $paymentUsed, $settlementRecords, $memberId, $financialYearId, $chequeReturnPaymentIds,
+                    $settleOrder, $lifo);
             }
 
             // Save updated bill summaries
@@ -216,12 +224,18 @@ class BillSettlementService
      */
     private function allocatePayments(array &$billsArr, int $outerIdx, int $totalBills,
         $payments, $boundary, array &$paymentUsed, array &$settlementRecords,
-        $memberId, $financialYearId, $chequeReturnPaymentIds)
+        $memberId, $financialYearId, $chequeReturnPaymentIds,
+        array $settleOrder = ['Tax', 'Interest', 'Principle'], bool $lifo = false)
     {
         $currentBillId = $billsArr[$outerIdx]['id'];
+        // FIFO: oldest bill first (CakePHP addPaymentInUpdation); LIFO: current bill first, then older ones (settleMemberBillByLIFOMethod)
+        $order = $lifo ? range($outerIdx, 0) : range(0, $outerIdx);
 
-        for ($innerIdx = 0; $innerIdx <= $outerIdx; $innerIdx++) {
+        foreach ($order as $innerIdx) {
             if ($billsArr[$innerIdx]['id'] > $currentBillId) {
+                if ($lifo) {
+                    continue;
+                }
                 break;
             }
 
@@ -248,55 +262,18 @@ class BillSettlementService
                 $interestPaid = 0;
                 $principalPaid = 0;
 
-                // Tax deduction
-                if ($billsArr[$innerIdx]['tax_balance'] > 0 && $paidAmount > 0) {
-                    $deduct = min($paidAmount, $billsArr[$innerIdx]['tax_balance']);
-                    $billsArr[$innerIdx]['tax_balance'] -= $deduct;
-                    $billsArr[$innerIdx]['tax_paid'] += $deduct;
-                    $paidAmount -= $deduct;
-                    $taxPaid = $deduct;
-                    // Propagate: recalculate subsequent bills' tax_balance
-                    for ($t = $innerIdx + 1; $t < $totalBills; $t++) {
-                        $billsArr[$t]['tax_balance'] = $billsArr[$t]['tax_total']
-                            + $billsArr[$t - 1]['tax_balance'] + $billsArr[$t]['_dn_tax'];
-                        $billsArr[$t]['balance_amount'] = $billsArr[$t]['principal_balance']
-                            + $billsArr[$t]['interest_balance']
-                            + $billsArr[$t]['tax_balance'];
+                foreach ($settleOrder as $component) {
+                    if ($paidAmount <= 0) {
+                        break;
                     }
-                }
-
-                // Interest deduction
-                if ($billsArr[$innerIdx]['interest_balance'] > 0 && $paidAmount > 0) {
-                    $deduct = min($paidAmount, $billsArr[$innerIdx]['interest_balance']);
-                    $billsArr[$innerIdx]['interest_balance'] -= $deduct;
-                    $billsArr[$innerIdx]['interest_paid'] += $deduct;
+                    $deduct = $this->deductComponent($billsArr, $innerIdx, $totalBills, $component, $paidAmount);
                     $paidAmount -= $deduct;
-                    $interestPaid = $deduct;
-                    // Propagate: recalculate subsequent bills' interest_balance
-                    for ($in = $innerIdx + 1; $in < $totalBills; $in++) {
-                        $billsArr[$in]['interest_balance'] = $billsArr[$in]['interest_on_due_amount']
-                            + $billsArr[$in - 1]['interest_balance'] + $billsArr[$in]['_dn_interest'];
-                        $billsArr[$in]['balance_amount'] = $billsArr[$in]['principal_balance']
-                            + $billsArr[$in]['interest_balance']
-                            + $billsArr[$in]['tax_balance'];
-                    }
-                }
-
-                // Principal deduction
-                if ($billsArr[$innerIdx]['principal_balance'] > 0 && $paidAmount > 0) {
-                    $deduct = min($paidAmount, $billsArr[$innerIdx]['principal_balance']);
-                    $billsArr[$innerIdx]['principal_balance'] -= $deduct;
-                    $billsArr[$innerIdx]['principal_paid'] += $deduct;
-                    $paidAmount -= $deduct;
-                    $principalPaid = $deduct;
-                    // Propagate: recalculate subsequent bills' principal_balance
-                    for ($p = $innerIdx + 1; $p < $totalBills; $p++) {
-                        $billsArr[$p]['principal_balance'] = $billsArr[$p]['monthly_principal_amount']
-                            + $billsArr[$p]['jv_adjustment']
-                            + $billsArr[$p - 1]['principal_balance'] + $billsArr[$p]['_dn_principal'];
-                        $billsArr[$p]['balance_amount'] = $billsArr[$p]['principal_balance']
-                            + $billsArr[$p]['interest_balance']
-                            + $billsArr[$p]['tax_balance'];
+                    if ($component === 'Tax') {
+                        $taxPaid = $deduct;
+                    } elseif ($component === 'Interest') {
+                        $interestPaid = $deduct;
+                    } else {
+                        $principalPaid = $deduct;
                     }
                 }
 
@@ -353,6 +330,69 @@ class BillSettlementService
         if ($leftover > 0) {
             $billsArr[$outerIdx]['balance_amount'] -= $leftover;
         }
+    }
+
+    /**
+     * CakePHP deductPaidAmount(), one component: pays up to $amount of the bill's tax / interest / principal balance and
+     * re-derives the later bills' balance of that component the way Cake does (own charge + previous balance - own paid).
+     */
+    private function deductComponent(array &$billsArr, int $idx, int $totalBills, string $component, float $amount): float
+    {
+        [$balKey, $paidKey] = match ($component) {
+            'Tax' => ['tax_balance', 'tax_paid'],
+            'Interest' => ['interest_balance', 'interest_paid'],
+            default => ['principal_balance', 'principal_paid'],
+        };
+        if ($billsArr[$idx][$balKey] <= 0 || $amount <= 0) {
+            return 0.0;
+        }
+        $deduct = min($amount, $billsArr[$idx][$balKey]);
+        $billsArr[$idx][$balKey] -= $deduct;
+        $billsArr[$idx][$paidKey] += $deduct;
+
+        for ($t = $idx + 1; $t < $totalBills; $t++) {
+            if ($component === 'Tax') {
+                $billsArr[$t]['tax_balance'] = $billsArr[$t]['tax_total'] + $billsArr[$t - 1]['tax_balance']
+                    - ($billsArr[$t]['tax_paid'] ?? 0) + $billsArr[$t]['_dn_tax'];
+            } elseif ($component === 'Interest') {
+                $billsArr[$t]['interest_balance'] = $billsArr[$t]['interest_on_due_amount'] + $billsArr[$t - 1]['interest_balance']
+                    - ($billsArr[$t]['interest_paid'] ?? 0) + $billsArr[$t]['_dn_interest'];
+            } else {
+                $billsArr[$t]['principal_balance'] = $billsArr[$t]['monthly_principal_amount'] + $billsArr[$t]['jv_adjustment']
+                    + $billsArr[$t - 1]['principal_balance'] - ($billsArr[$t]['principal_paid'] ?? 0) + $billsArr[$t]['_dn_principal'];
+            }
+            $billsArr[$t]['balance_amount'] = $billsArr[$t]['principal_balance'] + $billsArr[$t]['interest_balance'] + $billsArr[$t]['tax_balance'];
+        }
+
+        return $deduct;
+    }
+
+    /**
+     * CakePHP normalizeSettleOrder(): always a permutation of Tax, Interest, Principle ("principal", any case, spaces,
+     * duplicates and unknown entries handled; missing ones appended in the default order).
+     */
+    public static function normalizeSettleOrder($raw): array
+    {
+        $default = ['Tax', 'Interest', 'Principle'];
+        $map = ['tax' => 'Tax', 'interest' => 'Interest', 'principle' => 'Principle', 'principal' => 'Principle'];
+        $order = [];
+        foreach (is_array($raw) ? $raw : explode(',', (string) $raw) as $token) {
+            $key = strtolower(trim((string) $token));
+            if ($key === '' || !isset($map[$key]) || in_array($map[$key], $order, true)) {
+                continue;
+            }
+            $order[] = $map[$key];
+        }
+        if (!$order) {
+            return $default;
+        }
+        foreach ($default as $c) {
+            if (!in_array($c, $order, true)) {
+                $order[] = $c;
+            }
+        }
+
+        return $order;
     }
 
     /**
