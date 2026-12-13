@@ -98,6 +98,16 @@
             <span style="font-size:11px;color:#888;">Paste karne ke baad bhi individual cells edit kar sakte hain</span>
         </div>
 
+        {{-- Why rows were not saved: the server's reason for every failed row (was only a hidden tooltip) --}}
+        <div id="saveErrorBox" style="display:none; margin:0 0 12px; padding:10px 14px; border:1px solid #f1aeb5; background:#fff5f5; border-radius:8px; color:#842029; font-size:13px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <strong id="saveErrorTitle">Rows not saved</strong>
+                <a href="javascript:void(0)" onclick="document.getElementById('saveErrorBox').style.display='none'" style="color:#842029; text-decoration:none; font-weight:700;">&times;</a>
+            </div>
+            <div id="saveErrorSummary" style="margin:6px 0;"></div>
+            <div id="saveErrorList" style="max-height:220px; overflow:auto; font-size:12px; line-height:1.6;"></div>
+        </div>
+
         <div class="paste-grid-wrapper" id="gridWrapper" style="display:none;">
             <table id="pasteGrid">
                 <thead>
@@ -429,6 +439,25 @@ function renumberRows() {
     }
 }
 
+function escHtmlB(t) { return String(t).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+
+function showSaveErrors(failList, reasonCount, response) {
+    var box = document.getElementById('saveErrorBox');
+    if (!box) return;
+    if (!failList.length) { box.style.display = 'none'; return; }
+    document.getElementById('saveErrorTitle').textContent = failList.length + ' rows save nahi hui (Saved: ' + response.added + ' / ' + response.total + ')';
+    var hint = '';
+    if (reasonCount['Duplicate Receipt Number']) hint = ' Duplicate Receipt Number ka matlab: yeh receipt number is financial year mein pehle se saved hai (Payment List mein dekhiye). Dobara save karne se paisa do baar judta, isliye roka gaya.';
+    document.getElementById('saveErrorSummary').innerHTML = Object.keys(reasonCount).map(function (r) {
+        return '<span style="display:inline-block;margin:0 6px 4px 0;padding:2px 8px;border-radius:10px;background:#f8d7da;">' + escHtmlB(r) + ': <b>' + reasonCount[r] + '</b></span>';
+    }).join('') + (hint ? '<div style="margin-top:4px;color:#6c2b33;">' + escHtmlB(hint) + '</div>' : '');
+    document.getElementById('saveErrorList').innerHTML = failList.map(function (f) {
+        return 'Row ' + f.row + (f.flat ? ' (' + escHtmlB(f.flat) + ')' : '') + ': ' + escHtmlB(f.msg);
+    }).join('<br>');
+    box.style.display = 'block';
+    box.scrollIntoView({behavior: 'smooth', block: 'center'});
+}
+
 function clearAllRows() {
     if (!confirm('Clear all rows?')) return;
     document.getElementById('gridBody').innerHTML = '';
@@ -672,6 +701,7 @@ function saveAllRows() {
 
         if (response.success) {
             var allRows = document.querySelectorAll('#gridBody tr');
+            var failList = [], reasonCount = {};
 
             if (response.results) {
                 response.results.forEach(function(result) {
@@ -700,10 +730,16 @@ function saveAllRows() {
                             }
                         } else if (result.status === 'error') {
                             tr.classList.add('row-error');
+                            var errText = (result.errors || ['Not saved']).join(', ');
                             var firstInput = tr.querySelector('input');
-                            if (firstInput && result.errors) {
-                                firstInput.title = result.errors.join(', ');
-                            }
+                            if (firstInput) firstInput.title = errText;
+                            tr.title = errText;
+                            var flatInp = tr.querySelector('input[data-col="flat_number"]');
+                            failList.push({row: rowIdx + 1, flat: flatInp ? flatInp.value.trim() : '', msg: errText});
+                            (result.errors || ['Not saved']).forEach(function (e) {
+                                var key = e.replace(/:\s*.*$/, '');
+                                reasonCount[key] = (reasonCount[key] || 0) + 1;
+                            });
                         }
                     }
                 });
@@ -712,6 +748,13 @@ function saveAllRows() {
             updateStats();
             var msg = 'Saved: ' + response.added + ' / ' + response.total;
             if (response.failed > 0) msg += ' | Failed: ' + response.failed;
+            showSaveErrors(failList, reasonCount, response);
+            var reasons = Object.keys(reasonCount);
+            if (reasons.length) {
+                msg += '\n\nKyun save nahi hua:';
+                reasons.slice(0, 6).forEach(function (r) { msg += '\n- ' + r + ' (' + reasonCount[r] + ' rows)'; });
+                msg += '\n\nHar row ki detail table ke upar laal box mein hai.';
+            }
             alert(msg);
         } else {
             alert('Error: ' + (response.message || 'Save failed'));
