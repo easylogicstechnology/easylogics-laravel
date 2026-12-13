@@ -5,10 +5,10 @@ namespace App\Support;
 /**
  * ELT Society Android app download (13-12-2026).
  *
- * The APK files are NOT in git (they change with every build). Upload them on the server to:
- *   storage/app/downloads/ELT-Society.apk          (main file: almost every phone, 64-bit)
- *   storage/app/downloads/ELT-Society-32bit.apk    (optional: only very old 32-bit phones)
- * Every deploy keeps storage/, so the files stay.
+ * Where the app files are looked for (first found wins):
+ *   1. storage/app/downloads/<name>   uploaded on the server by hand (kept by every deploy)
+ *   2. public/downloads/<name>        shipped with the deploy (git), built by elt_society_app\build-apk-download.bat
+ * Files: ELT-Society.apk (64-bit, almost every phone) and ELT-Society-32bit.apk (very old phones).
  *
  * The QR code (public/images/elt-app-qr.svg / .png) always points to the public page /download-app.
  */
@@ -19,7 +19,9 @@ class AppDownload
 
     public static function path(string $name = self::MAIN): string
     {
-        return storage_path('app/downloads/' . $name);
+        $uploaded = storage_path('app/downloads/' . $name);
+
+        return is_file($uploaded) ? $uploaded : public_path('downloads/' . $name);
     }
 
     /** What the download card and page show. */

@@ -40,6 +40,32 @@ class AppInviteTest extends TestCase
         $this->assertIsBool($info['ready']);
     }
 
+    public function test_app_file_is_found_in_storage_or_public_downloads_and_served(): void
+    {
+        $pub = public_path('downloads/' . AppDownload::MAIN);
+        $up = storage_path('app/downloads/' . AppDownload::MAIN);
+        $made = [];
+        if (!is_file($up) && !is_file($pub)) {
+            @mkdir(dirname($pub), 0775, true);
+            file_put_contents($pub, "PK\x03\x04 test apk");
+            $made[] = $pub;
+        }
+        try {
+            $this->assertSame(is_file($up) ? $up : $pub, AppDownload::path());
+            $this->assertTrue(AppDownload::info()['ready']);
+            $res = (new \App\Http\Controllers\AppDownloadController())->apk();
+            $this->assertInstanceOf(\Symfony\Component\HttpFoundation\BinaryFileResponse::class, $res);
+            $this->assertSame('application/vnd.android.package-archive', $res->headers->get('Content-Type'));
+            $this->assertStringContainsString('ELT-Society.apk', (string) $res->headers->get('Content-Disposition'));
+            $card = view('partials.app-qr-card')->render();
+            $this->assertStringContainsString('/download-app/apk', $card, 'with the file present the button downloads it');
+        } finally {
+            foreach ($made as $f) {
+                @unlink($f);
+            }
+        }
+    }
+
     public function test_routes_are_registered(): void
     {
         foreach (['app.download', 'app.download.apk', 'society.memberApp.appInvite', 'society.memberApp.appInvite.preview', 'society.memberApp.appInvite.send'] as $r) {

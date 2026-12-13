@@ -45,7 +45,7 @@
     @include('partials.app-qr-card', ['aqHeading' => 'h1'])
 
     @unless($app['ready'])
-        <div class="dl-wait"><i class="fa fa-clock-o"></i> The app file will be available here shortly. Please check again in a little while.</div>
+        <div class="dl-wait"><i class="fa fa-clock-o"></i> The app file will be available here shortly. Meanwhile you can use the <a href="{{ url('/elt-app/') }}">ELT Society web app</a> in your phone browser.</div>
     @endunless
 
     <div class="dl-help">
