@@ -49,6 +49,7 @@ Route::get('/download-app/apk', [\App\Http\Controllers\AppDownloadController::cl
 Route::view('/about', 'pages.about')->name('about');
 Route::view('/terms', 'pages.terms')->name('terms');
 Route::view('/privacy', 'pages.privacy')->name('privacy');
+Route::view('/refund-policy', 'pages.refund')->name('refund');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'showLoginForm'])->name('login');

@@ -650,6 +650,7 @@
                             <li><a href="{{ route('about') }}">About Us</a></li>
                             <li><a href="{{ route('terms') }}">Terms &amp; Conditions</a></li>
                             <li><a href="{{ route('privacy') }}">Privacy Policy</a></li>
+                            <li><a href="{{ route('refund') }}">Refund &amp; Cancellation</a></li>
                             <li><a href="#contact">Contact Us</a></li>
                         </ul>
                     </div>
