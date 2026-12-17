@@ -2,6 +2,7 @@
 
 namespace App\Services\Gate;
 
+use App\Models\AppApiToken;
 use App\Models\GateVisitor;
 use App\Services\Push\Fcm;
 use Illuminate\Support\Facades\DB;
@@ -50,6 +51,26 @@ class VisitorAlerts
         return DB::table('app_push_tokens')->where('role', $role)->where($where)->pluck('token')->all();
     }
 
+    /**
+     * The phones of the flat's owner. An owner may keep the alerts after log out (their token stays here), so:
+     * - only phones of the login this flat belongs to NOW: after a transfer the old owner gets no names / photos;
+     * - only phones that opened the app in the last 180 days (as long as an app login is valid).
+     */
+    private static function ownerTokens(int $memberId, int $societyId): array
+    {
+        $userId = DB::table('members')->where('id', $memberId)->where('society_id', $societyId)->where('status', 1)->value('user_id');
+        if (!$userId) {
+            return [];
+        }
+
+        return self::tokens('member', [
+            ['member_id', '=', $memberId],
+            ['user_id', '=', $userId],
+            ['updated_at', '>=', now()->subDays(AppApiToken::DAYS_VALID)],
+            'society_id' => $societyId,
+        ]);
+    }
+
     public static function ownerRing(GateVisitor $v, bool $reminder = false): void
     {
         if ($v->status !== 'waiting') {
@@ -61,7 +82,7 @@ class VisitorAlerts
             if (!$v || $v->status !== 'waiting') {
                 return;
             }
-            $tokens = self::tokens('member', ['member_id' => $v->member_id, 'society_id' => $v->society_id]);
+            $tokens = self::ownerTokens((int) $v->member_id, (int) $v->society_id);
             if (!$tokens) {
                 return;
             }
@@ -106,7 +127,7 @@ class VisitorAlerts
         $mid = (int) $v->member_id;
         $sid = (int) $v->society_id;
         self::later(function () use ($id, $mid, $sid) {
-            Fcm::send(self::tokens('member', ['member_id' => $mid, 'society_id' => $sid]), ['type' => 'cancel', 'visitor_id' => $id], 300);
+            Fcm::send(self::ownerTokens($mid, $sid), ['type' => 'cancel', 'visitor_id' => $id], 300);
         });
     }
 
