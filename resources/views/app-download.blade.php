@@ -9,7 +9,7 @@
     <meta property="og:description" content="Bills, receipts, Pay Now, visitors and gate pass for your housing society.">
     <meta property="og:image" content="{{ $app['qrPng'] }}">
     <meta name="theme-color" content="#0A2A6E">
-    <link rel="icon" type="image/png" href="{{ asset('images/fvcon.png') }}">
+    <link rel="icon" type="image/png" href="{{ asset('images/elt-app-icon.png') }}">
     <link href="//maxcdn.bootstrapcdn.com/font-awesome/4.2.0/css/font-awesome.min.css" rel="stylesheet">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,7 +38,7 @@
 <body>
 <div class="dl-wrap">
     <div class="dl-top">
-        <a class="dl-brand" href="{{ url('/') }}"><img src="{{ asset('images/elt-logo.png') }}" alt="ELT"><span>ELT Society</span></a>
+        <a class="dl-brand" href="{{ url('/') }}"><img src="{{ asset('images/elt-app-logo.png') }}" alt="ELT"><span>ELT Society</span></a>
         <a class="dl-home" href="{{ url('/') }}"><i class="fa fa-arrow-left"></i> Home</a>
     </div>
 

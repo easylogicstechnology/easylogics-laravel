@@ -23,4 +23,29 @@ class LegalPagesTest extends TestCase
             $this->assertMatchesRegularExpression('#<div class="prose">\s*<p>.*<h2>1\. .*<footer#s', $html);
         }
     }
+
+    public function test_inner_pages_have_the_elt_logo_of_the_home_page(): void
+    {
+        foreach (['/about', '/terms', '/refund-policy', '/privacy'] as $p) {
+            $html = $this->get($p)->assertOk()->getContent();
+            $this->assertSame(2, substr_count($html, 'images/elt-app-banner.png'), "$p: header and footer");
+            $this->assertStringContainsString('images/elt-app-icon.png', $html);
+        }
+    }
+
+    public function test_old_logo_files_are_used_nowhere_in_the_software(): void
+    {
+        $bad = [];
+        foreach ([resource_path('views'), app_path()] as $dir) {
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)) as $f) {
+                if ($f->getExtension() === 'php' && preg_match('#easylogistic-7-6|images/fvcon|images/elt-logo#', (string) file_get_contents($f->getPathname()))) {
+                    $bad[] = $f->getPathname();
+                }
+            }
+        }
+        $this->assertSame([], $bad);
+        foreach (['elt-app-banner.png', 'elt-app-logo.png', 'elt-app-icon.png'] as $n) {
+            $this->assertFileExists(public_path('images/' . $n));
+        }
+    }
 }

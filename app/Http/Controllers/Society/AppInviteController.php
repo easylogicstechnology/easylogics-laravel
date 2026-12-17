@@ -128,7 +128,7 @@ class AppInviteController extends Controller
             'pageUrl' => $app['pageUrl'],
             'qrPath' => public_path('images/elt-app-qr.png'),
             'qrUrl' => $app['qrPng'],
-            'logoUrl' => asset('images/elt-logo.png'),
+            'logoUrl' => asset('images/elt-app-logo.png'),
             'preview' => false,
         ];
     }

@@ -5,7 +5,7 @@
         <title>Easy Logics Technology &mdash; GST-Compliant Society Accounting Software</title>
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="description" content="GST-compliant society accounting &amp; management software for managing committees, property managers, accountants and auditors. Billing, ledgers, registers and compliance on one platform.">
-        <link rel="icon" type="image/png" href="{{ asset('images/fvcon.png') }}">
+        <link rel="icon" type="image/png" href="{{ asset('images/elt-app-icon.png') }}">
         <link href="//maxcdn.bootstrapcdn.com/font-awesome/4.2.0/css/font-awesome.min.css" rel="stylesheet">
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -60,7 +60,7 @@
         <!-- Nav -->
         <header class="nav" id="siteNav">
             <div class="wrap">
-                <a class="nav-logo" href="{{ url('/') }}"><img src="{{ asset('images/elt-logo-full.png') }}" alt="ELT - Easy Logics Technology"></a>
+                <a class="nav-logo" href="{{ url('/') }}"><img src="{{ asset('images/elt-app-banner.png') }}" alt="ELT - Easy Logics Technology"></a>
                 <nav>
                     <ul class="nav-links" id="navLinks">
                         <li><a href="#features">Features</a></li>
@@ -93,7 +93,7 @@
                         <a class="btn btn-outline" href="#enquiry"><i class="fa fa-envelope"></i> Enquiry</a>
                     </div>
                     <a class="hero-qr" href="#download-app" aria-label="Download the ELT Society app: scan the QR code">
-                        <span class="hq-code"><img src="{{ asset('images/elt-app-qr.svg') }}" alt="QR code to download the ELT Society app" width="88" height="88"><img class="hq-logo" src="{{ asset('images/elt-logo.png') }}" alt=""><i class="hq-scan"></i></span>
+                        <span class="hq-code"><img src="{{ asset('images/elt-app-qr.svg') }}" alt="QR code to download the ELT Society app" width="88" height="88"><img class="hq-logo" src="{{ asset('images/elt-app-logo.png') }}" alt=""><i class="hq-scan"></i></span>
                         <span class="hq-txt"><small><i class="fa fa-android"></i> ELT Society App</small><b>Scan to download</b><em>Free &middot; Android &middot; point your phone camera</em></span>
                     </a>
                     <div class="hero-trust">
@@ -152,7 +152,7 @@
                     <div class="as-screen">
                         <div class="as-top"><small>ELT Society</small><b>Member Login</b></div>
                         <div class="as-body">
-                            <div style="text-align:center;padding:6px 0"><img src="{{ asset('images/elt-logo.png') }}" alt="" style="height:44px;width:auto"></div>
+                            <div style="text-align:center;padding:6px 0"><img src="{{ asset('images/elt-app-logo.png') }}" alt="" style="height:44px;width:auto"></div>
                             <div class="as-field"><i class="fa fa-mobile"></i>&nbsp; Mobile number or e-mail</div>
                             <div class="as-btn">Send 6-digit code</div>
                             <div style="text-align:center;color:#4A5B7A;font-size:10px">Enter the code sent to you</div>
@@ -165,7 +165,7 @@
                 <figure class="as-phone">
                     <div class="as-screen">
                         <div class="as-top" style="padding-bottom:18px">
-                            <div class="as-hello"><span class="as-logo"><img src="{{ asset('images/elt-logo.png') }}" alt=""></span><div><small>Good afternoon,</small><b style="font-size:12.5px">Mr. Member Name</b></div><span class="as-bellb"><i class="fa fa-bell-o"></i></span></div>
+                            <div class="as-hello"><span class="as-logo"><img src="{{ asset('images/elt-app-logo.png') }}" alt=""></span><div><small>Good afternoon,</small><b style="font-size:12.5px">Mr. Member Name</b></div><span class="as-bellb"><i class="fa fa-bell-o"></i></span></div>
                             <div class="as-soc"><i class="fa fa-home"></i>&nbsp; 01 &middot; Your Co-op Housing Society &nbsp;<i class="fa fa-angle-down"></i></div>
                         </div>
                         <div class="as-due">
@@ -627,7 +627,7 @@
             <div class="wrap">
                 <div class="foot-grid">
                     <div>
-                        <span class="foot-logo"><img src="{{ asset('images/elt-logo-full.png') }}" alt="ELT - Easy Logics Technology"></span>
+                        <span class="foot-logo"><img src="{{ asset('images/elt-app-banner.png') }}" alt="ELT - Easy Logics Technology"></span>
                         <p>GST-compliant society accounting &amp; management software for committees, property managers, accountants and auditors &mdash; on one integrated platform.</p>
                         <div class="foot-social">
                             <a href="#" aria-label="Facebook"><i class="fa fa-facebook"></i></a>

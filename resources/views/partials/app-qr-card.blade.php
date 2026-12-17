@@ -172,7 +172,7 @@
                 <span class="aq-corner c1" aria-hidden="true"></span><span class="aq-corner c2" aria-hidden="true"></span>
                 <span class="aq-corner c3" aria-hidden="true"></span><span class="aq-corner c4" aria-hidden="true"></span>
                 <img class="aq-code" src="{{ $aq['qrSvg'] }}" width="290" height="290" alt="QR code: scan to download the ELT Society app ({{ $aq['pageUrl'] }})">
-                <img class="aq-logo" src="{{ asset('images/elt-logo.png') }}" alt="">
+                <img class="aq-logo" src="{{ asset('images/elt-app-logo.png') }}" alt="">
                 <span class="aq-scan" aria-hidden="true"></span>
             </a>
             <div class="aq-cap"><i class="fa fa-camera" aria-hidden="true"></i> Scan with phone camera</div>
