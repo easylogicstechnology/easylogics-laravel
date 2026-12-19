@@ -99,6 +99,7 @@ class GateFormat
             'reminders' => (int) ($v->reminders ?? 0),
             'parking_type' => $v->parking_type ?: 'none',
             'parking_status' => $v->parking_status ?? null,
+            'owner_alert' => VisitorAlerts::ownerAlert($v),   // did the visitor alert reach the owner's phone?
             'parking_slot' => isset($v->parking_slot_id) && $v->parking_slot_id ? ($names['slots'][(int) $v->parking_slot_id] ?? null) : null,
         ];
     }

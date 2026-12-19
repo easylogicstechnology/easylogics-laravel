@@ -27,6 +27,10 @@ Route::prefix('v1')->group(function () {
 
     // visitor photo inside the phone notification: signed link, valid only until the owner's answer time is over
     Route::get('/push-photo/{id}', [V1\PushController::class, 'photo'])->whereNumber('id')->name('push.photo')->middleware(['signed', AppThrottle::class . ':120,1']);
+    // the owner's phone says "visitor alert arrived" (signed link inside the alert), so the guard knows whether to call
+    Route::post('/push-ack/{id}', [V1\PushController::class, 'ack'])->whereNumber('id')->name('push.ack')->middleware(['signed', AppThrottle::class . ':120,1']);
+    // Firebase gave the phone a new token: move it (works logged out, the old token is the proof)
+    Route::post('/push/token/refresh', [V1\PushController::class, 'refresh'])->middleware(AppThrottle::class . ':20,1');
     Route::post('/auth/email/verify', [V1\EmailLoginController::class, 'verify'])->middleware(AppThrottle::class . ':10,1');
 
     // ---- society member (X-Member-Id picks the flat)

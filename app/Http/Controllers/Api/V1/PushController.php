@@ -62,6 +62,36 @@ class PushController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    /** POST /api/v1/push-ack/{id}?signature=... {shown} - the owner's phone got the visitor alert (signed link from the alert itself). */
+    public function ack(Request $r, int $id)
+    {
+        \App\Services\Gate\VisitorAlerts::reached($id, $r->boolean('shown'));
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * POST /api/v1/push/token/refresh {old_token, new_token} - no login needed: Firebase gave this phone a new token
+     * (also while the owner is logged out with the alerts kept). Only a phone that knows its old token can move it.
+     */
+    public function refresh(Request $r)
+    {
+        $d = $r->validate(['old_token' => ['required', 'string', 'min:20', 'max:255'], 'new_token' => ['required', 'string', 'min:20', 'max:255']]);
+        if ($d['old_token'] === $d['new_token'] || !\Illuminate\Support\Facades\Schema::hasTable('app_push_tokens')) {
+            return response()->json(['ok' => true]);
+        }
+        $row = DB::table('app_push_tokens')->where('token', $d['old_token'])->first();
+        if (!$row) {
+            return response()->json(['ok' => false, 'message' => 'Unknown phone - log in again.'], 404);
+        }
+        DB::transaction(function () use ($d, $row) {
+            DB::table('app_push_tokens')->where('token', $d['new_token'])->where('id', '!=', $row->id)->delete();
+            DB::table('app_push_tokens')->where('id', $row->id)->update(['token' => $d['new_token'], 'failures' => 0, 'last_seen_at' => now(), 'updated_at' => now()]);
+        });
+
+        return response()->json(['ok' => true]);
+    }
+
     /** GET /api/v1/push-photo/{id}?signature=... - small visitor photo for the notification, valid only for the approval time. */
     public function photo(Request $r, int $id)
     {

@@ -5,6 +5,7 @@ namespace App\Services\Gate;
 use App\Models\AppApiToken;
 use App\Models\GateVisitor;
 use App\Services\Push\Fcm;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 
@@ -83,8 +84,11 @@ class VisitorAlerts
                 return;
             }
             $tokens = self::ownerTokens((int) $v->member_id, (int) $v->society_id);
+            if (!$reminder || !Cache::has(self::sentKey($id))) {
+                Cache::put(self::sentKey($id), ['phones' => count($tokens), 'at' => now()->timestamp], now()->addDay());
+            }
             if (!$tokens) {
-                return;
+                return;   // the guard sees "owner not told - call" (GateFormat owner_alert)
             }
             $s = GateSettings::for((int) $v->society_id);
             $row = GateFormat::visitors([$v])[0];
@@ -112,6 +116,7 @@ class VisitorAlerts
                 'parking' => ($row['parking_status'] ?? null) === 'reserved' ? (string) ($row['parking_slot'] ?? '') : '',
                 'due_at' => $row['approval_due_at'] ?? '',
                 'photo_url' => $photo,
+                'ack_url' => self::https(URL::temporarySignedRoute('push.ack', now()->addMinutes(max(2, (int) $s['approval_timeout_min'] + 1)), ['id' => $v->id])),
                 'sound' => $s['ring'] ? $s['sound'] : 'silent',
                 'vibrate' => (bool) $s['vibrate'],
                 'insistent' => (bool) $s['insistent'],
@@ -119,6 +124,71 @@ class VisitorAlerts
                 'leave_at_gate' => $v->purpose === 'Delivery',
             ], (int) $ttl);
         });
+    }
+
+    public static function sentKey(int $visitorId): string
+    {
+        return "visitor_alert_sent_$visitorId";
+    }
+
+    public static function reachKey(int $visitorId): string
+    {
+        return "visitor_alert_reach_$visitorId";
+    }
+
+    /** This flat's owner has an app that reports back (1.0.8+): only then "not reached" means something. */
+    public static function appKey(int $memberId): string
+    {
+        return "visitor_alert_app_member_$memberId";
+    }
+
+    /** The phone said the alert arrived (shown = it is on the screen, not blocked by a phone setting). */
+    public static function reached(int $visitorId, bool $shown): void
+    {
+        $old = Cache::get(self::reachKey($visitorId));
+        Cache::put(self::reachKey($visitorId), ['shown' => $shown || ($old['shown'] ?? false), 'at' => now()->timestamp], now()->addDay());
+        $memberId = (int) GateVisitor::where('id', $visitorId)->value('member_id');
+        if ($memberId) {
+            Cache::forever(self::appKey($memberId), true);
+        }
+    }
+
+    /**
+     * For the guard, while the owner has not answered:
+     *   reached   - the alert is on the owner's phone
+     *   blocked   - it reached the phone, but a phone setting hid it (notifications off)
+     *   no_phone  - no owner phone can get alerts (not logged in on the app / alerts off): call the owner
+     *   not_reached - sent, but no phone said "arrived" within 45 s (old phone / switched off / no internet): call
+     *   sent      - sent; the owner's app is older and does not report back, so nothing more is known
+     *   sending   - just sent, wait a moment
+     */
+    public static function ownerAlert(GateVisitor $v): ?string
+    {
+        if ($v->status !== 'waiting') {
+            return null;
+        }
+        $sent = Cache::get(self::sentKey((int) $v->id));
+        if (!$sent) {
+            return null;
+        }
+        if ((int) $sent['phones'] === 0) {
+            return 'no_phone';
+        }
+        $reach = Cache::get(self::reachKey((int) $v->id));
+        if ($reach) {
+            return $reach['shown'] ? 'reached' : 'blocked';
+        }
+
+        if (now()->timestamp - (int) $sent['at'] < 45) {
+            return 'sending';
+        }
+
+        return Cache::has(self::appKey((int) $v->member_id)) ? 'not_reached' : 'sent';
+    }
+
+    private static function https(string $url): string
+    {
+        return str_starts_with((string) config('app.url'), 'https://') && str_starts_with($url, 'http://') ? 'https://' . substr($url, 7) : $url;
     }
 
     public static function ownerCancel(GateVisitor $v): void
