@@ -2,6 +2,7 @@
 
 namespace App\Services\Reports;
 
+use App\Support\LedgerOpening;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -71,15 +72,7 @@ trait BookQueryHelpers
         if ($this->financialYearId === null) {
             return 0;
         }
-        $row = DB::table('society_ledger_heads_opening_year_wise')
-            ->where('ledger_head_id', $bankId)
-            ->where('society_id', $this->societyId)
-            ->where('financial_year_id', $this->financialYearId - 1)
-            ->whereNotNull('balance_amount')
-            ->orderByDesc('id')
-            ->first();
-
-        return $row ? $row->balance_amount : 0;
+        return LedgerOpening::forHead($this->societyId, $this->financialYearId, $bankId, 0);
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Services\Reports;
 
 use App\Support\TextSelect;
+use App\Support\LedgerOpening;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -180,9 +181,6 @@ class GeneralLedgerReport
     /** SocietyBill::getSocietyLedgerOpClosingBal(...)['balance_amount']: last year's closing of the head (latest non-NULL row) */
     private function openingBalance($headId)
     {
-        return DB::table('society_ledger_heads_opening_year_wise')
-            ->where('ledger_head_id', $headId)->where('society_id', $this->societyId)->where('financial_year_id', ($this->financialYearId ?? 0) - 1)
-            ->whereNotNull('balance_amount')->orderByDesc('id')
-            ->select(DB::raw('CAST(balance_amount AS CHAR) as balance_amount'))->value('balance_amount');
+        return LedgerOpening::forHead($this->societyId, $this->financialYearId, $headId, null);
     }
 }

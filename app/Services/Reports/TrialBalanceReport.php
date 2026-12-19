@@ -2,6 +2,7 @@
 
 namespace App\Services\Reports;
 
+use App\Support\LedgerOpening;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -24,6 +25,9 @@ class TrialBalanceReport
     private ?string $from = null;
     private ?string $to = null;
     private array $opening = [];
+
+    /** per ledger head (not members): opening, transactions and closing of the last run() - used by Closing Balances */
+    private array $ledgerClosings = [];
 
     public function __construct(private int $societyId, private ?int $financialYearId, private ?string $yearStart, private ?string $yearEnd)
     {
@@ -64,6 +68,7 @@ class TrialBalanceReport
         }
 
         $this->opening = $this->headOpeningBalances();
+        $this->ledgerClosings = [];
 
         $accountHeadTypes = DB::table('account_heads')->where('status', 1)->orderBy('id')->pluck('transaction_type', 'id')->all();
         $subCats = [];
@@ -247,6 +252,10 @@ class TrialBalanceReport
             } else {
                 $closing = ['debit' => '', 'credit' => ''];
             }
+            $this->ledgerClosings[$id] = [
+                'title' => $h->title, 'sub_cat' => $subCat, 'sub_cat_title' => $subCats[$subCat]['title'], 'type' => $type,
+                'category_id' => $categoryId, 'transactions' => ['debit' => $txnDebit, 'credit' => $txnCredit], 'closing' => $closing,
+            ];
             $trial[$subCat]['ledgers'][] = [
                 'details' => $details,
                 'opening' => ['debit' => $debit, 'credit' => $credit],
@@ -284,6 +293,12 @@ class TrialBalanceReport
         return ['heads' => $trial, 'subCats' => $subCats, 'bankIds' => $bankIds, 'cashIds' => $cashIds, 'post' => $post];
     }
 
+    /** Ledger heads of the last run(), keyed by id, in the report's order (title) - see $ledgerClosings. */
+    public function ledgerClosings(): array
+    {
+        return $this->ledgerClosings;
+    }
+
     /** a value as PHP 7 read it in a sum: '' and null are 0 */
     private function n($v)
     {
@@ -293,30 +308,13 @@ class TrialBalanceReport
     /** SocietyBill::getSocietyLedgerOpClosingBalSocietyWise: last year's closing per ledger head (latest non-NULL row) */
     private function headOpeningBalances(): array
     {
-        $out = [];
-        $rows = DB::table('society_ledger_heads_opening_year_wise')
-            ->select('ledger_head_id', DB::raw('CAST(balance_amount AS CHAR) as balance_amount'))
-            ->where('society_id', $this->societyId)->where('financial_year_id', ($this->financialYearId ?? 0) - 1)
-            ->whereNotNull('balance_amount')->orderBy('id')->get();
-        foreach ($rows as $r) {
-            $out[$r->ledger_head_id] = $r->balance_amount;
-        }
-
-        return $out;
+        return LedgerOpening::forSociety($this->societyId, $this->financialYearId);
     }
 
     /** SocietyBill::getMemberOpBalanceSocietyWise('reg'): last year's member closing, per member */
     public function memberOpeningBalances(): array
     {
-        $out = [];
-        $rows = DB::table('member_year_wise_closing_balance')
-            ->select('member_id', DB::raw('CAST(principal_balance AS CHAR) as p'), DB::raw('CAST(interest_balance AS CHAR) as i'), DB::raw('CAST(tax_balance AS CHAR) as t'))
-            ->where('society_id', $this->societyId)->where('year_id', ($this->financialYearId ?? 0) - 1)->where('bill_type', 'reg')->get();
-        foreach ($rows as $r) {
-            $out[$r->member_id] = ['principal_balance' => $r->p, 'interest_balance' => $r->i, 'tax_balance' => $r->t];
-        }
-
-        return $out;
+        return LedgerOpening::memberOpenings($this->societyId, $this->financialYearId, 'reg');
     }
 
     /** the society + date range conditions CakePHP puts on every table it sums */

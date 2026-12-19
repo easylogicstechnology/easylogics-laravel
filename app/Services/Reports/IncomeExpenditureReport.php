@@ -2,6 +2,7 @@
 
 namespace App\Services\Reports;
 
+use App\Support\LedgerOpening;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -149,16 +150,8 @@ class IncomeExpenditureReport
     /** SocietyBill::getSocietyLedgerOpClosingBalSocietyWise (session financial year - 1) */
     private function openingBalances(): array
     {
-        $out = [];
         $fy = session('fy.year_id');
-        $rows = DB::table('society_ledger_heads_opening_year_wise')
-            ->select('ledger_head_id', DB::raw('CAST(balance_amount AS CHAR) as balance_amount'))
-            ->where('society_id', $this->societyId)->where('financial_year_id', ((int) $fy) - 1)
-            ->whereNotNull('balance_amount')->orderBy('id')->get();
-        foreach ($rows as $r) {
-            $out[$r->ledger_head_id] = $r->balance_amount;
-        }
 
-        return $out;
+        return LedgerOpening::forSociety($this->societyId, $fy === null ? null : (int) $fy);
     }
 }

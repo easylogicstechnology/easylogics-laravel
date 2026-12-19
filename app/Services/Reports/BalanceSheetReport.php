@@ -2,6 +2,7 @@
 
 namespace App\Services\Reports;
 
+use App\Support\LedgerOpening;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -269,12 +270,7 @@ class BalanceSheetReport
     /** SocietyBill::getSocietyLedgerOpClosingBal: last year's closing of the head (latest non-NULL row), 0 when none */
     private function headOpening($headId)
     {
-        $v = DB::table('society_ledger_heads_opening_year_wise')
-            ->where('ledger_head_id', $headId)->where('society_id', $this->societyId)->where('financial_year_id', ($this->financialYearId ?? 0) - 1)
-            ->whereNotNull('balance_amount')->orderByDesc('id')
-            ->select(DB::raw('CAST(balance_amount AS CHAR) as b'))->value('b');
-
-        return $v ?? 0;
+        return LedgerOpening::forHead($this->societyId, $this->financialYearId, $headId, 0);
     }
 
     /** sum(column) as text for the society and financial year between the dates (>= / <=) with extra conditions; null when nothing matches */

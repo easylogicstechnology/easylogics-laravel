@@ -2,6 +2,7 @@
 
 namespace App\Services\Reports;
 
+use App\Support\LedgerOpening;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -117,10 +118,7 @@ class ReceiptPaymentReport
 
     private function headOpening($headId)
     {
-        return DB::table('society_ledger_heads_opening_year_wise')
-            ->where('ledger_head_id', $headId)->where('society_id', $this->societyId)->where('financial_year_id', ($this->financialYearId ?? 0) - 1)
-            ->whereNotNull('balance_amount')->orderByDesc('id')
-            ->select(DB::raw('CAST(balance_amount AS CHAR) as b'))->value('b');
+        return LedgerOpening::forHead($this->societyId, $this->financialYearId, $headId, null);
     }
 
     /** sum(column) as text for the society between the dates (both ends given) with extra conditions */

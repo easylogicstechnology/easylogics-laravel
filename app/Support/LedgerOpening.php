@@ -1,0 +1,133 @@
+<?php
+
+namespace App\Support;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Opening balance of the society's ledger heads for a financial year = last year's closing.
+ *
+ * 1. Rows in society_ledger_heads_opening_year_wise saved for the PREVIOUS year ("Forward Balances to
+ *    next year" or "Save Initial Ledger Balance"), latest non-NULL row per head wins (as CakePHP).
+ * 2. A head with no such row takes its own opening_amount (Ledger Heads screen) when the society has no
+ *    row at all for the previous year (its first year in the software, initial balance not saved yet)
+ *    or when the head was created in this year. This is what "Save Initial Ledger Balance" would save.
+ *
+ * Members work the same way: see memberOpenings().
+ *
+ * The previous year is found by dates in financial_year_master (the year that ends before this one
+ * starts), not by "id - 1", so years whose ids are not one after the other still match.
+ */
+class LedgerOpening
+{
+    private static array $prevCache = [];
+    private static array $cache = [];
+
+    /** forget the remembered years and balances (after saving openings, and between tests) */
+    public static function flush(): void
+    {
+        self::$prevCache = [];
+        self::$cache = [];
+    }
+
+    /** the financial year just before $fyId (by dates); $fyId - 1 when it cannot be found */
+    public static function previousYearId(?int $fyId): int
+    {
+        $fyId = (int) ($fyId ?? 0);
+        if (array_key_exists($fyId, self::$prevCache)) {
+            return self::$prevCache[$fyId];
+        }
+        $prev = null;
+        if ($fyId > 0) {
+            $start = DB::table('financial_year_master')->where('id', $fyId)->value('year_start_date');
+            if ($start) {
+                $prev = DB::table('financial_year_master')->where('year_end_date', '<', $start)
+                    ->orderByDesc('year_end_date')->orderByDesc('id')->value('id');
+            }
+        }
+
+        return self::$prevCache[$fyId] = $prev ? (int) $prev : $fyId - 1;
+    }
+
+    /** ledger_head_id => opening balance (as text, no sign - the head type decides debit / credit) */
+    public static function forSociety(int $societyId, ?int $fyId): array
+    {
+        $key = $societyId . ':' . (int) $fyId;
+        if (isset(self::$cache[$key])) {
+            return self::$cache[$key];
+        }
+
+        $out = [];
+        $rows = DB::table('society_ledger_heads_opening_year_wise')
+            ->select('ledger_head_id', DB::raw('CAST(balance_amount AS CHAR) as balance_amount'))
+            ->where('society_id', $societyId)->where('financial_year_id', self::previousYearId($fyId))
+            ->whereNotNull('balance_amount')->orderBy('id')->get();
+        foreach ($rows as $r) {
+            $out[$r->ledger_head_id] = $r->balance_amount;
+        }
+        $firstYear = empty($out);
+
+        $cols = ['id', DB::raw('CAST(opening_amount AS CHAR) as opening_amount')];
+        if (Schema::hasColumn('society_ledger_heads', 'financial_year_id')) {
+            $cols[] = 'financial_year_id';
+        }
+        $heads = DB::table('society_ledger_heads')->where('society_id', $societyId)->whereNotNull('opening_amount')->get($cols);
+        foreach ($heads as $h) {
+            if (array_key_exists($h->id, $out)) {
+                continue;
+            }
+            if ($firstYear || ($fyId !== null && (int) ($h->financial_year_id ?? 0) === (int) $fyId)) {
+                $out[$h->id] = $h->opening_amount;
+            }
+        }
+
+        return self::$cache[$key] = $out;
+    }
+
+    /** opening of one head; $default when it has none */
+    public static function forHead(int $societyId, ?int $fyId, $headId, $default = 0)
+    {
+        return self::forSociety($societyId, $fyId)[$headId] ?? $default;
+    }
+
+    /**
+     * Members' opening for a financial year (bill type 'reg' or 'sup'): member_id => [principal_balance,
+     * interest_balance, tax_balance]. Last year's member_year_wise_closing_balance row (latest wins); a member
+     * with no such row takes the opening entered on the member itself (members.op_* for 'reg',
+     * members.supplementary_* for 'sup') - what "Save Initial OP. Balance" would save.
+     */
+    public static function memberOpenings(int $societyId, ?int $fyId, string $billType = 'reg'): array
+    {
+        $key = 'm:' . $societyId . ':' . (int) $fyId . ':' . $billType;
+        if (isset(self::$cache[$key])) {
+            return self::$cache[$key];
+        }
+
+        $out = [];
+        $rows = DB::table('member_year_wise_closing_balance')
+            ->select('member_id', DB::raw('CAST(principal_balance AS CHAR) as p'), DB::raw('CAST(interest_balance AS CHAR) as i'), DB::raw('CAST(tax_balance AS CHAR) as t'))
+            ->where('society_id', $societyId)->where('year_id', self::previousYearId($fyId))->where('bill_type', $billType)
+            ->orderBy('id')->get();
+        foreach ($rows as $r) {
+            $out[$r->member_id] = ['principal_balance' => $r->p, 'interest_balance' => $r->i, 'tax_balance' => $r->t];
+        }
+
+        [$p, $i, $t] = $billType == 'sup'
+            ? ['supplementary_principal', 'supplementary_interest', 'supplementary_tax']
+            : ['op_principal', 'op_interest', 'op_tax'];
+        $members = DB::table('members')->where('society_id', $societyId)
+            ->get(['id', DB::raw("CAST($p AS CHAR) as p"), DB::raw("CAST($i AS CHAR) as i"), DB::raw("CAST($t AS CHAR) as t")]);
+        foreach ($members as $m) {
+            if (array_key_exists($m->id, $out)) {
+                continue;
+            }
+            if ((float) $m->p == 0 && (float) $m->i == 0 && (float) $m->t == 0) {
+                continue;
+            }
+            $out[$m->id] = ['principal_balance' => $m->p, 'interest_balance' => $m->i, 'tax_balance' => $m->t];
+        }
+
+        return self::$cache[$key] = $out;
+    }
+}
