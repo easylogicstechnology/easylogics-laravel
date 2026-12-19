@@ -4721,15 +4721,15 @@ class SocietyModuleController extends Controller
             return response()->json(['status' => 0]);
         }
 
+        // CakePHP society_ledger_head_details: the opening is last year's closing of the head
+        // (getSocietyLedgerOpClosingBal), none for income / expenditure heads (category 3, 4).
         $categoryId = $head->account_category_id;
-        $openingAmount = ($categoryId == 3 || $categoryId == 4) ? 0 : ($head->opening_amount ?? 0);
+        $openingAmount = ($categoryId == 3 || $categoryId == 4) ? 0 : (\App\Support\LedgerOpening::forHead($sid, $fyId === null ? null : (int) $fyId, $head->id, 0) + 0);
 
         $fyStart = '';
-        $fyMapping = \App\Models\SocietyYearMapping::where('society_id', $sid)
-            ->where('financial_year_id', $fyId)->first();
-        if ($fyMapping) {
-            $fy = \App\Models\FinancialYearMaster::find($fyMapping->financial_year_id);
-            if ($fy) $fyStart = $fy->start_date ?? '';
+        $fy = $fyId ? \App\Models\FinancialYearMaster::find($fyId) : null;
+        if ($fy && !empty($fy->year_start_date)) {
+            $fyStart = date('d/m/Y', strtotime($fy->year_start_date));
         }
 
         $ledgerEntries = [];
@@ -4833,6 +4833,12 @@ class SocietyModuleController extends Controller
             'is_rebate_applicable' => $request->input('is_rebate_applicable', 0),
             'is_interest_free' => $request->input('is_interest_free', 0),
         ]);
+        // CakePHP updateSocietyLedgerHead -> SocietyBill::addUpdateLedgerOpBalance: the opening is saved as
+        // last year's closing of the head, which the Balance Sheet / Trial Balance read as this year's opening.
+        if (!empty($this->fyId())) {
+            \App\Support\LedgerOpening::saveHeadOpening($sid, (int) $this->fyId(), (int) $head->id,
+                $request->input('opening_amount', 0), $request->input('account_category_id'));
+        }
 
         return response()->json(['message' => 'Ledger head updated successfully', 'error' => 0]);
     }

@@ -10,9 +10,9 @@ use Illuminate\Support\Facades\Schema;
  *
  * 1. Rows in society_ledger_heads_opening_year_wise saved for the PREVIOUS year ("Forward Balances to
  *    next year" or "Save Initial Ledger Balance"), latest non-NULL row per head wins (as CakePHP).
- * 2. A head with no such row takes its own opening_amount (Ledger Heads screen) when the society has no
- *    row at all for the previous year (its first year in the software, initial balance not saved yet)
- *    or when the head was created in this year. This is what "Save Initial Ledger Balance" would save.
+ * 2. A head with no such row takes its own opening_amount (Ledger Heads screen) when it never had a saved
+ *    opening/closing in an earlier year (the society's first year in the software) or when the head was
+ *    created in this year. This is what "Save Initial Ledger Balance" would save.
  *
  * Members work the same way: see memberOpenings().
  *
@@ -66,7 +66,13 @@ class LedgerOpening
         foreach ($rows as $r) {
             $out[$r->ledger_head_id] = $r->balance_amount;
         }
-        $firstYear = empty($out);
+        // heads that already had a saved opening/closing in an earlier year: their old opening_amount is history
+        $history = [];
+        foreach (DB::table('society_ledger_heads_opening_year_wise')->where('society_id', $societyId)
+            ->whereIn('financial_year_id', self::earlierYearIds($fyId))->whereNotNull('balance_amount')
+            ->distinct()->pluck('ledger_head_id') as $hid) {
+            $history[$hid] = true;
+        }
 
         $cols = ['id', DB::raw('CAST(opening_amount AS CHAR) as opening_amount')];
         if (Schema::hasColumn('society_ledger_heads', 'financial_year_id')) {
@@ -77,7 +83,8 @@ class LedgerOpening
             if (array_key_exists($h->id, $out)) {
                 continue;
             }
-            if ($firstYear || ($fyId !== null && (int) ($h->financial_year_id ?? 0) === (int) $fyId)) {
+            $newThisYear = $fyId !== null && (int) ($h->financial_year_id ?? 0) === (int) $fyId;
+            if (!isset($history[$h->id]) || $newThisYear) {
                 $out[$h->id] = $h->opening_amount;
             }
         }
@@ -129,5 +136,46 @@ class LedgerOpening
         }
 
         return self::$cache[$key] = $out;
+    }
+
+    /** ids of the financial years that end before $fyId starts (by dates); ids below $fyId when it cannot be found */
+    private static function earlierYearIds(?int $fyId): array
+    {
+        $fyId = (int) ($fyId ?? 0);
+        $start = $fyId > 0 ? DB::table('financial_year_master')->where('id', $fyId)->value('year_start_date') : null;
+        if ($start) {
+            return DB::table('financial_year_master')->where('year_end_date', '<', $start)->pluck('id')->map(fn ($v) => (int) $v)->all();
+        }
+
+        return range(0, max(0, $fyId - 1));
+    }
+
+    /**
+     * Ledger Heads screen "Update" (CakePHP SocietyBill::addUpdateLedgerOpBalance): the opening typed for a head
+     * is saved as last year's closing of that head - every existing row of the previous year gets the amount,
+     * or a new row is added. Liability (category 2) goes in op_debit, Asset (1) in op_credit, as CakePHP does.
+     */
+    public static function saveHeadOpening(int $societyId, ?int $fyId, int $headId, $amount, $categoryId): void
+    {
+        $table = 'society_ledger_heads_opening_year_wise';
+        $columns = array_flip(Schema::getColumnListing($table));
+        $prev = self::previousYearId($fyId);
+        $amount = is_numeric($amount) ? $amount + 0 : 0;
+        $values = ['balance_amount' => $amount];
+        if ((string) $categoryId === '2') {
+            $values['op_debit'] = $amount;
+        } elseif ((string) $categoryId === '1') {
+            $values['op_credit'] = $amount;
+        }
+        $q = DB::table($table)->where('society_id', $societyId)->where('ledger_head_id', $headId)->where('financial_year_id', $prev);
+        if ((clone $q)->exists()) {
+            $q->update(array_intersect_key($values + ['modified' => now(), 'updated_at' => now()], $columns));
+        } else {
+            DB::table($table)->insert(array_intersect_key($values + [
+                'financial_year_id' => $prev, 'society_id' => $societyId, 'ledger_head_id' => $headId,
+                'account_category_id' => $categoryId, 'created_at' => now(), 'created' => now(),
+            ], $columns));
+        }
+        self::flush();
     }
 }
