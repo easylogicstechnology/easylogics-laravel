@@ -423,6 +423,7 @@ Route::middleware(['auth', EnsureRole::class . ':Society'])->prefix('society')->
     Route::match(['get', 'post'], '/journal-voucher/{voucherNo?}', [SocietyModuleController::class, 'journalVoucher'])->name('society.journalVoucher');
     Route::delete('/journal-voucher/{voucherNo}', [SocietyModuleController::class, 'deleteJournalVoucher'])->name('society.deleteJournalVoucher');
     Route::get('/closing-balances', [SocietyModuleController::class, 'closingBalances'])->name('society.closingBalances');
+    Route::post('/closing-balances/{action}', [SocietyModuleController::class, 'closingBalancesAction'])->whereIn('action', ['forward-ledger', 'forward-members', 'initial-ledger', 'initial-members'])->name('society.closingBalancesAction');
     Route::get('/ledger-closing-trial-balance', [SocietyModuleController::class, 'ledgerClosingTrialBalance'])->name('society.ledgerClosingTrialBalance');
 
     // Utilities

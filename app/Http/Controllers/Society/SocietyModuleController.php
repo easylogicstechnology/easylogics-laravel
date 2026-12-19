@@ -4612,11 +4612,70 @@ class SocietyModuleController extends Controller
         return redirect()->route('society.journalVoucher')->with('error', 'There was an error deleting the journal voucher. Please, try again.');
     }
 
+    // Ported from Cake AccountReportsController::closing_balances() and its four buttons
+    // (see App\Services\Reports\ClosingBalanceService for what each one saves).
+    private function closingBalanceService(): \App\Services\Reports\ClosingBalanceService
+    {
+        return new \App\Services\Reports\ClosingBalanceService(
+            (int) $this->societyId(), (int) $this->fyId(), session('fy.year_start_date'), session('fy.year_end_date')
+        );
+    }
+
     public function closingBalances()
     {
-        return view('society.modules.placeholder', [
-            'title' => 'Closing Balances',
-        ]);
+        if (empty($this->fyId())) {
+            return redirect()->route('society.dashboard')->with('error', 'Please choose the financial year first.');
+        }
+        ini_set('max_execution_time', 2700);
+        $service = $this->closingBalanceService();
+        $ledgerRows = $service->ledgerRows();
+        $regRows = $service->memberRows('reg');
+        $supRows = $service->memberRows('sup');
+        $society = $this->getSociety();
+        $startYear = (int) session('fy.start_year');
+        $endYear = (int) session('fy.end_year');
+        $nextYear = ($startYear + 1) . '-' . ($endYear + 1);
+
+        return view('society.modules.closing-balances', compact('ledgerRows', 'regRows', 'supRows', 'society', 'startYear', 'endYear', 'nextYear'));
+    }
+
+    public function closingBalancesAction(\Illuminate\Http\Request $request, string $action)
+    {
+        if (empty($this->fyId())) {
+            return response()->json(['ok' => false, 'message' => 'Please choose the financial year first.'], 422);
+        }
+        ini_set('max_execution_time', 2700);
+        $service = $this->closingBalanceService();
+        $next = ((int) session('fy.start_year') + 1) . '-' . ((int) session('fy.end_year') + 1);
+        try {
+            switch ($action) {
+                case 'forward-ledger':
+                    $n = $service->forwardLedgerBalances();
+                    $msg = "Opening balances for the ledger have been set correctly for next year ($next): $n heads.";
+                    break;
+                case 'forward-members':
+                    // like CakePHP: the members listed under the regular bills (and their supplementary balance)
+                    $ids = array_keys($service->memberRows('reg'));
+                    $n = $service->forwardMemberBalances($ids);
+                    $msg = "Opening balances of members have been set correctly for next year ($next): $n rows.";
+                    break;
+                case 'initial-ledger':
+                    $n = $service->saveInitialLedgerBalances();
+                    $msg = "Initial Opening Balances of Ledger Heads have been saved: $n heads.";
+                    break;
+                case 'initial-members':
+                    $n = $service->saveInitialMemberBalances();
+                    $msg = "Initial Opening Balances of Members have been saved: $n members.";
+                    break;
+                default:
+                    return response()->json(['ok' => false, 'message' => 'Unknown action.'], 404);
+            }
+        } catch (\Throwable $e) {
+            report($e);
+            return response()->json(['ok' => false, 'message' => 'Error: nothing was saved. Please try again. (' . $e->getMessage() . ')'], 500);
+        }
+
+        return response()->json(['ok' => true, 'message' => $msg]);
     }
 
     public function ledgerClosingTrialBalance()
