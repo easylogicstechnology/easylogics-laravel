@@ -101,7 +101,7 @@ class LedgerOpening
     /**
      * Members' opening for a financial year (bill type 'reg' or 'sup'): member_id => [principal_balance,
      * interest_balance, tax_balance]. Last year's member_year_wise_closing_balance row (latest wins); a member
-     * with no such row takes the opening entered on the member itself (members.op_* for 'reg',
+     * with no such row (now or in any earlier year) takes the opening entered on the member itself (members.op_* for 'reg',
      * members.supplementary_* for 'sup') - what "Save Initial OP. Balance" would save.
      */
     public static function memberOpenings(int $societyId, ?int $fyId, string $billType = 'reg'): array
@@ -120,13 +120,20 @@ class LedgerOpening
             $out[$r->member_id] = ['principal_balance' => $r->p, 'interest_balance' => $r->i, 'tax_balance' => $r->t];
         }
 
+        // members that already had a saved closing in an earlier year: their own opening (op_*) is history
+        $history = [];
+        foreach (DB::table('member_year_wise_closing_balance')->where('society_id', $societyId)->where('bill_type', $billType)
+            ->whereIn('year_id', self::earlierYearIds($fyId))->distinct()->pluck('member_id') as $mid) {
+            $history[$mid] = true;
+        }
+
         [$p, $i, $t] = $billType == 'sup'
             ? ['supplementary_principal', 'supplementary_interest', 'supplementary_tax']
             : ['op_principal', 'op_interest', 'op_tax'];
         $members = DB::table('members')->where('society_id', $societyId)
             ->get(['id', DB::raw("CAST($p AS CHAR) as p"), DB::raw("CAST($i AS CHAR) as i"), DB::raw("CAST($t AS CHAR) as t")]);
         foreach ($members as $m) {
-            if (array_key_exists($m->id, $out)) {
+            if (array_key_exists($m->id, $out) || isset($history[$m->id])) {
                 continue;
             }
             if ((float) $m->p == 0 && (float) $m->i == 0 && (float) $m->t == 0) {
