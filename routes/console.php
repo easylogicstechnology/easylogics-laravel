@@ -257,7 +257,7 @@ Artisan::command('payments:reconcile {--days=3 : only payments from the last N d
         }
     }
 
-    if (!\App\Services\Payments\TrustPeGateway::ready()) {
+    if (!\App\Services\Payments\SocietyGateways::any()) {
         $this->line('TrustPe is switched off - nothing to do.');
 
         return 0;

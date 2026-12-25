@@ -30,6 +30,25 @@ class TrustPeGateway
     /** Why the last readResponse() / status() gave null - for the log only (never contains a key or the raw data). */
     public ?string $lastError = null;
 
+    /** MID and keys this object works with: a society's own (SocietyGateways) or the common account in .env. */
+    private array $account;
+
+    /** @param array{mid: string, secret_key: string, salt_key: string}|null $account */
+    public function __construct(?array $account = null)
+    {
+        $this->account = $account ?? [
+            'mid' => (string) config('trustpe.mid'),
+            'secret_key' => (string) config('trustpe.secret_key'),
+            'salt_key' => (string) config('trustpe.salt_key'),
+        ];
+    }
+
+    public function mid(): string
+    {
+        return $this->account['mid'];
+    }
+
+    /** The common account in .env. What a society uses is decided by SocietyGateways. */
     public static function ready(): bool
     {
         return config('trustpe.enabled') && config('trustpe.mid') !== '' && config('trustpe.secret_key') !== '' && config('trustpe.salt_key') !== '';
@@ -43,14 +62,14 @@ class TrustPeGateway
     /** The three fields the browser posts to TrustPe's payment page. */
     public function paymentForm(array $f): array
     {
-        $f += ['mid' => config('trustpe.mid'), 'currency' => 'INR', 'txnReqType' => 'S'];
+        $f += ['mid' => $this->mid(), 'currency' => 'INR', 'txnReqType' => 'S'];
         $plain = implode(',', array_map(fn ($k) => $this->clean($f[$k] ?? ''), self::REQUEST_SEQ));
 
         return [
             'action' => config('trustpe.pay_url'),
             'encryptReq' => $this->encrypt($plain),
             'checkSum' => $this->checksum($f['orderId'] . ',' . $f['amount']),
-            'mid' => config('trustpe.mid'),
+            'mid' => $this->mid(),
         ];
     }
 
@@ -58,7 +77,7 @@ class TrustPeGateway
     public function readResponse(string $respData, string $checkSum, string $mid): ?array
     {
         $this->lastError = null;
-        if (!hash_equals((string) config('trustpe.mid'), trim($mid))) {
+        if (!hash_equals($this->mid(), trim($mid))) {
             $this->lastError = $mid === '' ? 'no mid in the response' : 'MID mismatch';
 
             return null;
@@ -99,13 +118,13 @@ class TrustPeGateway
     public function status(string $orderId, int $amountPaise, string $txnRefId = ''): ?array
     {
         $this->lastError = null;
-        $f = ['mid' => config('trustpe.mid'), 'amount' => $amountPaise, 'txnRefId' => $txnRefId, 'orderId' => $orderId];
+        $f = ['mid' => $this->mid(), 'amount' => $amountPaise, 'txnRefId' => $txnRefId, 'orderId' => $orderId];
         $plain = implode(',', array_map(fn ($k) => $this->clean($f[$k]), self::STATUS_SEQ));
         try {
             $res = Http::timeout(25)->acceptJson()->asJson()->post(config('trustpe.status_url'), [
                 'encryptStatus' => $this->encrypt($plain),
                 'statusCheckSum' => $this->checksum($orderId),
-                'mid' => config('trustpe.mid'),
+                'mid' => $this->mid(),
             ]);
         } catch (\Throwable $e) {
             $this->lastError = 'status API not reachable';
@@ -113,7 +132,7 @@ class TrustPeGateway
             return null;
         }
         $d = $res->json('data');
-        if (!is_array($d) || !hash_equals((string) config('trustpe.mid'), (string) ($d['mid'] ?? ''))) {
+        if (!is_array($d) || !hash_equals($this->mid(), (string) ($d['mid'] ?? ''))) {
             $this->lastError = 'status API: HTTP ' . $res->status() . ', no answer for this order / MID';
 
             return null;
@@ -180,7 +199,7 @@ class TrustPeGateway
 
     private function key(): string
     {
-        $k = (string) config('trustpe.secret_key');
+        $k = $this->account['secret_key'];
         $k = strlen($k) < self::KEY_LEN ? str_pad($k, self::KEY_LEN, '0') : substr($k, 0, self::KEY_LEN);
 
         return hash_pbkdf2('sha256', $k, self::KDF_SALT, 65536, 32, true);
@@ -209,6 +228,6 @@ class TrustPeGateway
 
     private function checksum(string $data): string
     {
-        return strtoupper(bin2hex(hash_hmac('sha512', $data, base64_encode((string) config('trustpe.salt_key')), true)));
+        return strtoupper(bin2hex(hash_hmac('sha512', $data, base64_encode($this->account['salt_key']), true)));
     }
 }

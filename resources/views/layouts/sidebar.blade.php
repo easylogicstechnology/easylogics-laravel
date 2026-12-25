@@ -12,6 +12,7 @@
 
         <a href="{{ route('admin.societies.parameters') }}" class="{{ request()->routeIs('admin.societies.parameters') ? 'active' : '' }}"><i class="fa fa-sliders"></i>Society Parameters</a>
         <a href="{{ route('admin.whatsappSenders') }}" class="{{ request()->routeIs('admin.whatsappSenders*') ? 'active' : '' }}"><i class="fa fa-whatsapp"></i>WhatsApp APIs</a>
+        <a href="{{ route('admin.paymentGateway') }}" class="{{ request()->routeIs('admin.paymentGateway*') ? 'active' : '' }}"><i class="fa fa-credit-card"></i>Payment Gateway</a>
 
         <div class="menu-label menu-toggle"><span><i class="fa fa-bar-chart"></i>Reports</span> <span class="caret-icon">&#9656;</span></div>
         <div class="submenu">

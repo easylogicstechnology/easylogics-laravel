@@ -127,6 +127,11 @@ Route::middleware(['auth', EnsureRole::class . ':Admin'])->prefix('admin')->grou
     Route::post('/whatsapp-apis/{resellerId}', [\App\Http\Controllers\Admin\WhatsAppSenderController::class, 'save'])->whereNumber('resellerId')->name('admin.whatsappSenders.save');
     Route::post('/whatsapp-apis/{resellerId}/clear-secret', [\App\Http\Controllers\Admin\WhatsAppSenderController::class, 'clearSecret'])->whereNumber('resellerId')->name('admin.whatsappSenders.clearSecret');
 
+    // Payment Gateway: one TrustPe account (MID + keys) per society (Admin only)
+    Route::get('/payment-gateway', [\App\Http\Controllers\Admin\SocietyGatewayController::class, 'index'])->name('admin.paymentGateway');
+    Route::post('/payment-gateway/create-table', [\App\Http\Controllers\Admin\SocietyGatewayController::class, 'migrate'])->name('admin.paymentGateway.migrate');
+    Route::post('/payment-gateway/{societyId}', [\App\Http\Controllers\Admin\SocietyGatewayController::class, 'save'])->whereNumber('societyId')->name('admin.paymentGateway.save');
+
     // ELT APP: reseller-wise app rights (Super Admin only; EltAppRights re-checks the actor and the reseller maximum on save)
     Route::get('/resellers', [\App\Http\Controllers\Admin\EltAppRightsController::class, 'index'])->name('admin.appRights.resellers');
     Route::get('/resellers/{id}/edit', [\App\Http\Controllers\Admin\EltAppRightsController::class, 'edit'])->whereNumber('id')->name('admin.appRights.resellers.edit');

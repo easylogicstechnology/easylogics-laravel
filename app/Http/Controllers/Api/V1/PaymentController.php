@@ -7,6 +7,7 @@ use App\Models\AppPayment;
 use App\Services\MemberApp\MemberContext;
 use App\Services\MemberApp\MemberStatement;
 use App\Services\Payments\OnlineReceipt;
+use App\Services\Payments\SocietyGateways;
 use App\Services\Payments\TrustPeGateway;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +23,7 @@ use Illuminate\Support\Facades\URL;
  *    confirm with TrustPe's status API, then save the result. The app reads it with GET /payments/{order}.
  * 4. On success the receipt is posted automatically (OnlineReceipt): a member_payments row on the bank chosen in
  *    Society Parameters -> Online Payment Bank, and the member's bills are settled. payments:reconcile retries it.
+ * The TrustPe account (MID + keys) is the society's own, set in Admin > Payment Gateway - see SocietyGateways.
  */
 class PaymentController extends Controller
 {
@@ -31,12 +33,12 @@ class PaymentController extends Controller
      */
     public const FINAL_AFTER_MINUTES = 30;
 
-    private function ready()
+    private function ready(int $societyId)
     {
         if (!Schema::hasTable('app_payments')) {
             return response()->json(['message' => 'Online payment is not set up yet.', 'enabled' => false], 503);
         }
-        if (!TrustPeGateway::ready()) {
+        if (!SocietyGateways::forSociety($societyId)) {
             return response()->json(['message' => 'Online payment is not switched on yet. Please pay by NEFT / cheque.', 'enabled' => false], 503);
         }
 
@@ -50,7 +52,7 @@ class PaymentController extends Controller
         $due = (new MemberStatement($m, MemberContext::currentFinancialYearId((int) $m->society_id)))->build()['closing_balance'];
 
         return response()->json([
-            'enabled' => Schema::hasTable('app_payments') && TrustPeGateway::ready(),
+            'enabled' => Schema::hasTable('app_payments') && SocietyGateways::forSociety((int) $m->society_id) !== null,
             'gateway' => 'TrustPe',
             'due' => max(0, (float) $due),
             'max_amount' => (float) config('trustpe.max_amount'),
@@ -60,10 +62,10 @@ class PaymentController extends Controller
     /** POST /api/v1/payments/trustpe/start {amount} */
     public function start(Request $request)
     {
-        if ($r = $this->ready()) {
+        $m = $request->attributes->get('appMember');
+        if ($r = $this->ready((int) $m->society_id)) {
             return $r;
         }
-        $m = $request->attributes->get('appMember');
         $data = $request->validate(['amount' => ['required', 'numeric', 'min:1', 'max:' . config('trustpe.max_amount')]]);
         $amount = round((float) $data['amount'], 2);
 
@@ -102,8 +104,7 @@ class PaymentController extends Controller
         }
         // still open? ask TrustPe once a minute - by order id, so this also works when the member closed the
         // browser before TrustPe sent them back (then we never got a txnRefId)
-        if (self::stillOpen($p) && TrustPeGateway::ready()
-            && (!$p->checked_at || $p->checked_at->lt(now()->subMinute()))) {
+        if (self::stillOpen($p) && (!$p->checked_at || $p->checked_at->lt(now()->subMinute()))) {
             $this->confirm($p, null);
         }
 
@@ -117,7 +118,8 @@ class PaymentController extends Controller
             return response()->view('member-app.pay-result', ['ok' => false, 'title' => 'Link expired', 'text' => 'Please go back to the app and tap Pay Now again.'], 403);
         }
         $p = AppPayment::where('order_id', $order)->first();
-        if (!$p || $p->status !== 'created' || !TrustPeGateway::ready()) {
+        $gw = $p ? SocietyGateways::forSociety((int) $p->society_id) : null;
+        if (!$p || $p->status !== 'created' || !$gw) {
             return response()->view('member-app.pay-result', ['ok' => false, 'title' => 'Payment not available', 'text' => 'Please go back to the app and try again.'], 409);
         }
         $member = DB::table('members')->where('id', $p->member_id)->first();
@@ -129,7 +131,7 @@ class PaymentController extends Controller
             $email = (string) (DB::table('societies')->where('id', $p->society_id)->value('email_id') ?: 'noreply@societynew.in');
         }
 
-        $form = (new TrustPeGateway())->paymentForm([
+        $form = $gw->paymentForm([
             'orderId' => $p->order_id,
             'amount' => TrustPeGateway::paise((float) $p->amount),
             // TrustPe rejects (400) some characters - send only plain letters / digits, as in TrustPe's sample kit
@@ -138,7 +140,8 @@ class PaymentController extends Controller
             'customerName' => $this->plainName((string) ($member->member_name ?? 'Member')),
             'respUrl' => route('trustpe.return'),
         ] + self::billingAddress((int) $p->society_id));
-        $p->update(['status' => 'pending']);
+        // remember the account: this order is checked with it even if the society's keys change later
+        $p->update(['status' => 'pending'] + (SocietyGateways::tableReady() ? ['mid' => $gw->mid()] : []));
 
         return response()->view('member-app.pay-redirect', ['form' => $form, 'amount' => (float) $p->amount]);
     }
@@ -219,16 +222,21 @@ class PaymentController extends Controller
     /** POST /api/v1/pay/trustpe/return - TrustPe sends the browser back here with the encrypted result. */
     public function returnUrl(Request $request)
     {
-        $gw = new TrustPeGateway();
-        $r = TrustPeGateway::ready()
-            ? $gw->readResponse((string) $request->input('respData', ''), (string) $request->input('checkSum', ''), (string) $request->input('mid', ''))
-            : null;
+        $mid = trim((string) $request->input('mid', ''));
+        $gw = SocietyGateways::forMid($mid);
+        $r = $gw?->readResponse((string) $request->input('respData', ''), (string) $request->input('checkSum', ''), $mid);
+        $why = $gw ? $gw->lastError : ($mid === '' ? 'no mid in the response' : 'MID mismatch (no TrustPe account here has this MID, or its keys cannot be read)');
+        $p = $r ? AppPayment::where('order_id', $r['orderId'])->first() : null;
+        if ($p && SocietyGateways::forPayment($p)?->mid() !== $gw->mid()) {
+            // signed with one society's keys for another society's order: never accepted
+            $why = 'MID mismatch: order ' . $p->order_id . ' was opened with another TrustPe account';
+            $r = null;
+        }
         if ($r === null) {
-            Log::warning('TrustPe return: response could not be verified - ' . ($gw->lastError ?? 'online payment is switched off'));
+            Log::warning('TrustPe return: response could not be verified - ' . $why);
 
             return response()->view('member-app.pay-result', ['ok' => false, 'title' => 'Could not verify the payment', 'text' => 'If money was taken from your account, it will show in the app after the society checks it.'], 400);
         }
-        $p = AppPayment::where('order_id', $r['orderId'])->first();
         if (!$p) {
             return response()->view('member-app.pay-result', ['ok' => false, 'title' => 'Payment not found', 'text' => 'Please contact the society office with your UTR number.'], 404);
         }
@@ -269,7 +277,13 @@ class PaymentController extends Controller
         if ($p->status === 'success') {
             return;
         }
-        $gw = new TrustPeGateway();
+        $gw = SocietyGateways::forPayment($p);
+        if (!$gw) {
+            Log::warning('TrustPe ' . $p->order_id . ': cannot be checked - the TrustPe account it was opened with is not set up any more');
+            $p->update(['checked_at' => now()]);
+
+            return;
+        }
         $expectedPaise = TrustPeGateway::paise((float) $p->amount);
         $txnRef = $fromReturn['txnRefId'] ?? $p->txn_ref_id;
         $status = $gw->status($p->order_id, $expectedPaise, (string) ($txnRef ?? ''));
