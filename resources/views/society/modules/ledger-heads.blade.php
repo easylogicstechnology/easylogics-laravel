@@ -8,7 +8,7 @@
 
 <div class="card">
     <div style="overflow-x:auto;">
-        <table>
+        <table id="datable_1">
             <thead>
                 <tr>
                     <th>#</th>
@@ -46,3 +46,14 @@
     </div>
 </div>
 @endsection
+
+@if ($items->isNotEmpty())
+@section('scripts')
+<script>
+// Show entries / Search / sort / page numbers, like the CakePHP Ledger Heads page
+if ($.fn.DataTable) {
+    $('#datable_1').DataTable({ pageLength: 100, lengthMenu: [10, 25, 50, 100, 250], order: [], autoWidth: false, columnDefs: [{ orderable: false, targets: [6] }] });
+}
+</script>
+@endsection
+@endif
