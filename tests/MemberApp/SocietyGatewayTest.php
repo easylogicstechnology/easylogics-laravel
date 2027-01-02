@@ -79,7 +79,12 @@ class SocietyGatewayTest extends TestCase
             Schema::dropIfExists($name);
             Schema::create($name, function (Blueprint $t) use ($cols) { $cols($t); });
         }
-        foreach (['2026_11_20_000001_create_member_app_tables', '2026_11_29_000004_create_app_payments', '2026_12_25_000001_create_society_payment_gateways'] as $m) {
+        // the gate migration too (admin / guard token columns), like the other member-app test files: the app remembers
+        // once per run whether those columns exist, so every file must build the same tables
+        foreach (['society_guards', 'gate_visitors', 'gate_staff', 'gate_attendance'] as $t) {
+            Schema::dropIfExists($t);
+        }
+        foreach (['2026_11_20_000001_create_member_app_tables', '2026_11_29_000001_create_gate_tables', '2026_11_29_000004_create_app_payments', '2026_12_25_000001_create_society_payment_gateways'] as $m) {
             (require base_path("database/migrations/{$m}.php"))->up();
         }
         $hash = (new LegacyCakeHasher())->make(self::PASS);
@@ -278,5 +283,28 @@ class SocietyGatewayTest extends TestCase
         [$order, $html] = $this->pay('rahul');
         $this->assertStringContainsString(self::COMMON['mid'], $html);
         $this->assertSame('pending', $this->orderStatus($order));
+    }
+
+    public function test_G13_admin_creates_the_direct_upi_tables_with_one_button_others_cannot(): void
+    {
+        foreach (['society_payment_settings', 'elt_upi_payments', 'elt_upi_payment_logs'] as $t) {
+            Schema::dropIfExists($t);
+        }
+        $admin = User::findOrFail(1);
+        $this->actingAs($admin)->get('/admin/payment-gateway')->assertOk()->assertSee('Create UPI tables');
+
+        foreach ([10, 20, 30] as $notAdmin) {
+            $this->actingAs(User::findOrFail($notAdmin))->post('/admin/payment-gateway/create-upi-tables');
+        }
+        $this->assertFalse(Schema::hasTable('elt_upi_payments'));
+
+        $this->actingAs($admin)->post('/admin/payment-gateway/create-upi-tables')->assertRedirect()->assertSessionHas('success');
+        foreach (['society_payment_settings', 'elt_upi_payments', 'elt_upi_payment_logs'] as $t) {
+            $this->assertTrue(Schema::hasTable($t), $t);
+        }
+        $this->actingAs($admin)->get('/admin/payment-gateway')->assertOk()->assertDontSee('Create UPI tables');
+        // TrustPe untouched: its table and the society's keys page still work
+        $this->saveKeys(10, self::A)->assertSessionHas('success');
+        $this->assertSame('ACTIVE', DB::table('society_payment_gateways')->where('society_id', 10)->value('status'));
     }
 }

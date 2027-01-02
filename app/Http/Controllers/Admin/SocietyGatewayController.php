@@ -28,6 +28,12 @@ class SocietyGatewayController extends Controller
 
     private const MIGRATION = 'database/migrations/2026_12_25_000001_create_society_payment_gateways.php';
 
+    /** Direct UPI (member app): 3 new tables - society_payment_settings, elt_upi_payments, elt_upi_payment_logs. */
+    private const UPI_MIGRATIONS = [
+        'database/migrations/2027_01_02_000001_create_society_payment_settings.php',
+        'database/migrations/2027_01_02_000002_create_elt_upi_payments.php',
+    ];
+
     public function index(Request $request)
     {
         $ready = SocietyGateways::tableReady();
@@ -162,5 +168,21 @@ class SocietyGatewayController extends Controller
         }
 
         return redirect()->route('admin.paymentGateway')->with('success', 'Payment gateway table is ready.');
+    }
+
+    /** "Create UPI tables" button: runs only the two Direct UPI migrations (3 new tables; nothing is dropped or changed). */
+    public function migrateUpi()
+    {
+        try {
+            foreach (self::UPI_MIGRATIONS as $path) {
+                Artisan::call('migrate', ['--path' => $path, '--force' => true]);
+            }
+        } catch (\Throwable $e) {
+            Log::error('Direct UPI migration failed: ' . $e->getMessage());
+
+            return redirect()->route('admin.paymentGateway')->with('error', 'The UPI tables could not be created. The reason is in the log.');
+        }
+
+        return redirect()->route('admin.paymentGateway')->with('success', 'Direct UPI tables are ready. Each society can now switch UPI on in Society Parameters.');
     }
 }

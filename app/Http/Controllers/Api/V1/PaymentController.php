@@ -7,6 +7,7 @@ use App\Models\AppPayment;
 use App\Services\MemberApp\MemberContext;
 use App\Services\MemberApp\MemberStatement;
 use App\Services\Payments\OnlineReceipt;
+use App\Services\Payments\PaymentOptions;
 use App\Services\Payments\SocietyGateways;
 use App\Services\Payments\TrustPeGateway;
 use Illuminate\Http\Request;
@@ -38,24 +39,32 @@ class PaymentController extends Controller
         if (!Schema::hasTable('app_payments')) {
             return response()->json(['message' => 'Online payment is not set up yet.', 'enabled' => false], 503);
         }
-        if (!SocietyGateways::forSociety($societyId)) {
+        // Society Parameters -> Member App Payment Options: the society can switch TrustPe off (default: on)
+        if (!PaymentOptions::trustpeAllowed($societyId) || !SocietyGateways::forSociety($societyId)) {
             return response()->json(['message' => 'Online payment is not switched on yet. Please pay by NEFT / cheque.', 'enabled' => false], 503);
         }
 
         return null;
     }
 
-    /** GET /api/v1/payments/config - is online payment on, and the amount due. */
+    /** GET /api/v1/payments/config - which ways to pay are on for this society (TrustPe / Direct UPI), and the amount due. */
     public function config(Request $request)
     {
         $m = $request->attributes->get('appMember');
         $due = (new MemberStatement($m, MemberContext::currentFinancialYearId((int) $m->society_id)))->build()['closing_balance'];
 
+        $sid = (int) $m->society_id;
+        $trustpe = Schema::hasTable('app_payments') && PaymentOptions::trustpeAllowed($sid) && SocietyGateways::forSociety($sid) !== null;
+        $upi = PaymentOptions::upi($sid);
+
+        // "enabled" / "gateway" / "max_amount" stay TrustPe's, as the older app versions read them
         return response()->json([
-            'enabled' => Schema::hasTable('app_payments') && SocietyGateways::forSociety((int) $m->society_id) !== null,
+            'enabled' => $trustpe,
             'gateway' => 'TrustPe',
             'due' => max(0, (float) $due),
             'max_amount' => (float) config('trustpe.max_amount'),
+            'methods' => ['trustpe' => $trustpe, 'upi' => $upi !== null],
+            'upi' => $upi,
         ]);
     }
 

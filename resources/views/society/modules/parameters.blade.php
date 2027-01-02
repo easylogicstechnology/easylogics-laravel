@@ -197,6 +197,8 @@
         </div>
     </form>
 </div>
+
+@include('society.modules._payment_options')
 @endsection
 
 @section('scripts')

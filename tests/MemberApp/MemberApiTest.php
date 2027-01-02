@@ -69,15 +69,19 @@ class MemberApiTest extends TestCase
             'cheque_return_details' => fn (Blueprint $t) => [$t->increments('id'), $t->integer('member_id'), $t->string('cheque_no'), $t->integer('payment_id')],
             'society_year_mapping' => fn (Blueprint $t) => [$t->increments('id'), $t->integer('society_id'), $t->integer('year_id'), $t->integer('is_active')->default(1)],
             'financial_year_master' => fn (Blueprint $t) => [$t->increments('id'), $t->string('year'), $t->date('year_start_date'), $t->date('year_end_date'), $t->integer('is_active')->default(1)],
+            // receipt mode names (Cash, Cheque, NEFT...) shown in Receipts / Dashboard
+            'payment_modes' => fn (Blueprint $t) => [$t->increments('id'), $t->string('payment_mode')],
         ];
         foreach ($tables as $name => $cols) {
             Schema::dropIfExists($name);
             Schema::create($name, function (Blueprint $t) use ($cols) { $cols($t); });
         }
-        foreach (['app_complaints', 'app_notices', 'app_api_tokens'] as $t) {
+        foreach (['app_complaints', 'app_notices', 'app_api_tokens', 'society_guards', 'gate_visitors', 'gate_staff', 'gate_attendance'] as $t) {
             Schema::dropIfExists($t);
         }
         (require base_path('database/migrations/2026_11_20_000001_create_member_app_tables.php'))->up();
+        // guard logins (society_guards) and the admin / guard token columns - the login screen checks them
+        (require base_path('database/migrations/2026_11_29_000001_create_gate_tables.php'))->up();
     }
 
     private function seedData(): void
@@ -109,31 +113,31 @@ class MemberApiTest extends TestCase
         DB::table('member_bill_summaries')->insert([
             // previous owner's bill on the same flat (transfer 0) - must never be shown to Rahul
             ['id' => 1, 'member_id' => 100, 'society_id' => 10, 'bill_no' => 1, 'bill_type' => 'reg', 'month' => 1, 'member_transfer' => 0,
-                'bill_generated_date' => '2026-01-01', 'monthly_bill_amount' => 9999, 'amount_payable' => 9999, 'balance_amount' => 9999, 'financial_year_id' => 7],
+                'bill_generated_date' => '2026-01-01', 'monthly_bill_amount' => 9999, 'amount_payable' => 9999, 'balance_amount' => 9999, 'financial_year_id' => 7, 'bill_due_date' => null],
             ['id' => 2, 'member_id' => 100, 'society_id' => 10, 'bill_no' => 21, 'bill_type' => 'reg', 'month' => 2, 'member_transfer' => 1,
                 'bill_generated_date' => '2026-02-01', 'bill_due_date' => '2026-02-15', 'monthly_bill_amount' => 2000, 'amount_payable' => 2500, 'balance_amount' => 0, 'financial_year_id' => 7],
             ['id' => 3, 'member_id' => 100, 'society_id' => 10, 'bill_no' => 31, 'bill_type' => 'reg', 'month' => 3, 'member_transfer' => 1,
                 'bill_generated_date' => '2026-03-01', 'bill_due_date' => '2099-03-15', 'monthly_bill_amount' => 2000, 'amount_payable' => 2000, 'balance_amount' => 2000, 'financial_year_id' => 7],
             // Priya's bill
             ['id' => 4, 'member_id' => 102, 'society_id' => 10, 'bill_no' => 22, 'bill_type' => 'reg', 'month' => 2, 'member_transfer' => 0,
-                'bill_generated_date' => '2026-02-01', 'monthly_bill_amount' => 1500, 'amount_payable' => 1500, 'balance_amount' => 1500, 'financial_year_id' => 7],
+                'bill_generated_date' => '2026-02-01', 'monthly_bill_amount' => 1500, 'amount_payable' => 1500, 'balance_amount' => 1500, 'financial_year_id' => 7, 'bill_due_date' => null],
         ]);
         DB::table('member_bill_generates')->insert([
             ['month' => 2, 'member_id' => 100, 'society_id' => 10, 'ledger_head_id' => 1, 'amount' => 1800, 'bill_number' => 21, 'bill_type' => 'reg', 'financial_year_id' => 7],
             ['month' => 2, 'member_id' => 100, 'society_id' => 10, 'ledger_head_id' => 2, 'amount' => 200, 'bill_number' => 21, 'bill_type' => 'reg', 'financial_year_id' => 7],
         ]);
         DB::table('member_payments')->insert([
-            ['id' => 1, 'society_id' => 10, 'receipt_id' => 501, 'member_id' => 100, 'member_transfer' => 1, 'amount_paid' => 2500, 'payment_mode' => 'UPI', 'payment_date' => '2026-02-10', 'bill_month' => 2],
-            ['id' => 2, 'society_id' => 10, 'receipt_id' => 400, 'member_id' => 100, 'member_transfer' => 0, 'amount_paid' => 7777, 'payment_mode' => 'Cash', 'payment_date' => '2026-01-05', 'bill_month' => 1],
+            ['id' => 1, 'society_id' => 10, 'receipt_id' => 501, 'member_id' => 100, 'member_transfer' => 1, 'amount_paid' => 2500, 'payment_mode' => 'UPI', 'payment_date' => '2026-02-10', 'bill_month' => 2, 'cheque_reference_number' => null],
+            ['id' => 2, 'society_id' => 10, 'receipt_id' => 400, 'member_id' => 100, 'member_transfer' => 0, 'amount_paid' => 7777, 'payment_mode' => 'Cash', 'payment_date' => '2026-01-05', 'bill_month' => 1, 'cheque_reference_number' => null],
             // a bounced cheque: listed as a receipt, but not counted in the dues (as on the web)
             ['id' => 3, 'society_id' => 10, 'receipt_id' => 502, 'member_id' => 100, 'member_transfer' => 1, 'amount_paid' => 300, 'payment_mode' => 'Cheque', 'cheque_reference_number' => '777', 'payment_date' => '2026-03-05', 'bill_month' => 3],
         ]);
         DB::table('cheque_return_details')->insert(['member_id' => 100, 'cheque_no' => '777', 'payment_id' => 3]);
         DB::table('member_bill_settlements')->insert(['member_id' => 100, 'bill_summary_id' => 2, 'payment_id' => 1, 'principal_paid' => 2500]);
         DB::table('app_notices')->insert([
-            ['society_id' => 10, 'title' => 'Water cut Saturday', 'body' => 'No water 10 to 2.', 'category' => 'Maintenance', 'is_pinned' => 0, 'published_at' => now()->subDay(), 'status' => 1],
+            ['society_id' => 10, 'title' => 'Water cut Saturday', 'body' => 'No water 10 to 2.', 'category' => 'Maintenance', 'is_pinned' => 0, 'published_at' => now()->subDay(), 'status' => 1, 'expires_at' => null],
             ['society_id' => 10, 'title' => 'Old notice', 'body' => 'Expired', 'category' => 'General', 'is_pinned' => 0, 'published_at' => now()->subDays(9), 'expires_at' => now()->subDay(), 'status' => 1],
-            ['society_id' => 11, 'title' => 'Om only', 'body' => 'Other society', 'category' => 'General', 'is_pinned' => 0, 'published_at' => now()->subDay(), 'status' => 1],
+            ['society_id' => 11, 'title' => 'Om only', 'body' => 'Other society', 'category' => 'General', 'is_pinned' => 0, 'published_at' => now()->subDay(), 'status' => 1, 'expires_at' => null],
         ]);
     }
 
@@ -170,10 +174,12 @@ class MemberApiTest extends TestCase
         $this->assertSame(0, DB::table('app_api_tokens')->count());
     }
 
-    public function test_society_login_and_member_without_flat_cannot_use_the_app(): void
+    public function test_society_login_opens_the_admin_app_and_member_without_flat_cannot_use_the_app(): void
     {
-        $this->postJson('/api/v1/auth/login', ['username' => 'sai_society', 'password' => self::PASS])->assertStatus(403);
+        // since 29-11-2026 a Society's website login opens the society admin dashboard in the app (AuthController)
+        $this->postJson('/api/v1/auth/login', ['username' => 'sai_society', 'password' => self::PASS, 'device_name' => 'T'])->assertOk()->assertJson(['role' => 'admin']);
         $this->postJson('/api/v1/auth/login', ['username' => 'noflat', 'password' => self::PASS])->assertStatus(403);
+        $this->assertSame(0, DB::table('app_api_tokens')->where('user_id', 22)->count());
     }
 
     public function test_no_token_bad_token_expired_token_and_logged_out_token_get_401(): void

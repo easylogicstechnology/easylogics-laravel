@@ -130,6 +130,7 @@ Route::middleware(['auth', EnsureRole::class . ':Admin'])->prefix('admin')->grou
     // Payment Gateway: one TrustPe account (MID + keys) per society (Admin only)
     Route::get('/payment-gateway', [\App\Http\Controllers\Admin\SocietyGatewayController::class, 'index'])->name('admin.paymentGateway');
     Route::post('/payment-gateway/create-table', [\App\Http\Controllers\Admin\SocietyGatewayController::class, 'migrate'])->name('admin.paymentGateway.migrate');
+    Route::post('/payment-gateway/create-upi-tables', [\App\Http\Controllers\Admin\SocietyGatewayController::class, 'migrateUpi'])->name('admin.paymentGateway.migrateUpi');
     Route::post('/payment-gateway/{societyId}', [\App\Http\Controllers\Admin\SocietyGatewayController::class, 'save'])->whereNumber('societyId')->name('admin.paymentGateway.save');
 
     // ELT APP: reseller-wise app rights (Super Admin only; EltAppRights re-checks the actor and the reseller maximum on save)
@@ -219,6 +220,8 @@ Route::middleware(['auth', EnsureRole::class . ':Society'])->prefix('society')->
     // Society section
     Route::match(['get', 'post'], '/identity', [SocietyModuleController::class, 'identity'])->name('society.identity');
     Route::match(['get', 'post'], '/parameters', [SocietyModuleController::class, 'parameters'])->name('society.parameters')->middleware(CheckSubResellerModule::class . ':sm_societyparameters,edit,post');
+    // Society Parameters -> Member App Payment Options (TrustPe on/off, Direct UPI)
+    Route::post('/payment-options', [\App\Http\Controllers\Society\PaymentOptionsController::class, 'save'])->name('society.paymentOptions')->middleware(CheckSubResellerModule::class . ':sm_societyparameters,edit');
     Route::match(['get', 'post'], '/month-interest-rates', [\App\Http\Controllers\Society\MonthInterestRateController::class, 'index'])->name('society.monthInterestRates');
     Route::get('/tariff-definition', [SocietyModuleController::class, 'tariffDefinition'])->name('society.tariffDefinition');
     // Debit Note / Credit Note (CakePHP debit_credit_notes)

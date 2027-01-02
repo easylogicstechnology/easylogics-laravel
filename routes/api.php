@@ -72,6 +72,11 @@ Route::prefix('v1')->group(function () {
         Route::post('/payments/trustpe/start', [V1\PaymentController::class, 'start'])->middleware(AppThrottle::class . ':10,1');
         Route::get('/payments', [V1\PaymentController::class, 'index']);
         Route::get('/payments/{order}', [V1\PaymentController::class, 'show'])->where('order', 'ORD[0-9]+');
+        // Direct UPI (no gateway): the member pays the society's own UPI ID and submits the UTR; the society verifies the bank credit
+        Route::post('/payments/upi/start', [V1\UpiPaymentController::class, 'start'])->middleware(AppThrottle::class . ':10,1');
+        Route::get('/payments/upi', [V1\UpiPaymentController::class, 'index']);
+        Route::get('/payments/upi/{ref}', [V1\UpiPaymentController::class, 'show'])->where('ref', 'ELT[0-9]+');
+        Route::post('/payments/upi/{ref}/utr', [V1\UpiPaymentController::class, 'submitUtr'])->where('ref', 'ELT[0-9]+')->middleware(AppThrottle::class . ':10,1');
         Route::get('/gate-passes', [V1\GatePassController::class, 'index']);
         Route::post('/gate-passes', [V1\GatePassController::class, 'store'])->middleware(AppThrottle::class . ':20,1');
         Route::post('/gate-passes/{id}/cancel', [V1\GatePassController::class, 'cancel'])->whereNumber('id');

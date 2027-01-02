@@ -38,6 +38,16 @@
     </div>
 @endif
 
+@if (!\App\Services\Payments\PaymentOptions::upiReady())
+    <div class="alert alert-error">
+        <span>Direct UPI (member app, bina gateway) ki tables abhi nahi bani hain. Inke bina societies UPI chalu nahi kar sakti; TrustPe pehle jaisa chalta rahega.</span>
+        <form method="POST" action="{{ route('admin.paymentGateway.migrateUpi') }}" style="margin-top:8px;" onsubmit="return confirm('Direct UPI ki 3 nayi tables banayein? Sirf nayi tables banengi, purani koi table ya data badla ya delete nahi hoga.');">
+            @csrf
+            <button type="submit" class="btn btn-success btn-sm">Create UPI tables</button>
+        </form>
+    </div>
+@endif
+
 <div class="card">
     <form method="GET" action="{{ route('admin.paymentGateway') }}" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;">
         <input type="search" name="q" value="{{ $search }}" class="form-control" style="max-width:340px;" placeholder="Society ka naam, username ya ID" aria-label="Search society">
